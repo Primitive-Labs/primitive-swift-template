@@ -21,6 +21,15 @@
 #   bash scripts/codegen.sh --verify-project   …and then fail if the committed
 #                                              .xcodeproj does not compile
 #                                              exactly what was emitted
+#   bash scripts/codegen.sh --run-cli <args…>  run the Primitive CLI this
+#                                              script resolves (below) with
+#                                              <args…>, and exit with its status
+#
+# `--run-cli` is how another script runs THE SAME CLI codegen does, rather
+# than whatever `primitive` happens to be on PATH: `scripts/smoke-test.sh`
+# reads the app's settings through it. Nothing else runs in that mode, so
+# stdout is the CLI's own. When no CLI can be found it exits 127, so a caller
+# can tell "no CLI" from a CLI that ran and failed.
 #
 # The order is generate both, refresh the declared file lists, verify both,
 # stamp. Verification LAST is deliberate: a class whose project entry is
@@ -35,12 +44,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERIFY_PROJECT=false
+RUN_CLI=false
 while [ $# -gt 0 ]; do
     case "$1" in
         --verify-project) VERIFY_PROJECT=true; shift ;;
+        # Everything after it is the CLI's.
+        --run-cli) RUN_CLI=true; shift; break ;;
         *)
             echo "Unknown argument: $1" >&2
-            echo "Usage: $0 [--verify-project]" >&2
+            echo "Usage: $0 [--verify-project] | --run-cli <args…>" >&2
             exit 1 ;;
     esac
 done
@@ -79,6 +91,9 @@ OUTPUTS_LIST="scripts/codegen-outputs.xcfilelist"
 CLI_BIN=""
 CLI_NPX_SPEC=""
 CLI_EXEC_PATH=""
+# What `resolve_cli` exits with when there is no CLI to run. The build phase
+# just fails; `--run-cli` uses 127 so its caller can tell the cases apart.
+CLI_MISSING_STATUS=1
 
 # The directories the probe searches when PATH comes up empty, most specific
 # first: this developer's own installs (pnpm, volta, nvm, ~/.local/bin) before
@@ -138,13 +153,15 @@ EOF
     return 1
 }
 
+# $1 names what needs the CLI ("server functions"), for the error; with no
+# argument the error says only that none was found.
 resolve_cli() {
     [ -z "$CLI_BIN" ] || return 0
 
     if [ -n "${PRIMITIVE_CLI:-}" ]; then
         if [ ! -x "${PRIMITIVE_CLI}" ]; then
             echo "Error: PRIMITIVE_CLI points at ${PRIMITIVE_CLI}, which is not executable." >&2
-            exit 1
+            exit "$CLI_MISSING_STATUS"
         fi
         CLI_BIN="$PRIMITIVE_CLI"
         return 0
@@ -169,11 +186,13 @@ resolve_cli() {
         fi
     fi
 
-    echo "Error: this app has synced $1 under primitive/<env>/, but no \`primitive\` CLI could be found." >&2
+    local why=""
+    [ -z "${1:-}" ] || why="this app has synced $1 under primitive/<env>/, but "
+    echo "Error: ${why}no \`primitive\` CLI could be found." >&2
     echo "  Install it with: pnpm add -g primitive-admin   (or: npm install -g primitive-admin)" >&2
     echo "  Or install node, so this build can run: npx -y primitive-admin@${pin:-<pin>}" >&2
     echo "  Or point PRIMITIVE_CLI at the executable." >&2
-    exit 1
+    exit "$CLI_MISSING_STATUS"
 }
 
 # Finding the executable is only half of it. Both the published CLI and `npx`
@@ -205,6 +224,15 @@ run_cli() {
         PATH="$CLI_EXEC_PATH:$PATH" "$CLI_BIN" "$@"
     fi
 }
+
+# `--run-cli`: run the resolved CLI and stop, before any codegen.
+if [ "$RUN_CLI" = true ]; then
+    CLI_MISSING_STATUS=127
+    resolve_cli
+    cli_status=0
+    run_cli "$@" || cli_status=$?
+    exit "$cli_status"
+fi
 
 # ────────────────────────────────────────────────────────────────────────────
 # Which schema

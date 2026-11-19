@@ -19,9 +19,12 @@
 		2F18AA9EE6CFEFA5C13DAF10 /* ProfileSaving.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B6BC3D6834FADF94F4B8E7C /* ProfileSaving.swift */; };
 		31DFAD4A644481A137AAF319 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48300D97F9CA1B5996C4A14D /* OnboardingView.swift */; };
 		331878111FF701AEEFB9FCD7 /* TransientErrorToast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C31B7DDF07F0DE1943537DC /* TransientErrorToast.swift */; };
+		3938F900054C165D76CE4EC3 /* AppUpdateModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D620D72A4F37D33F32BF8BDF /* AppUpdateModel.swift */; };
 		3DAAD14B25D20A73792BBD26 /* TransientErrorToast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C31B7DDF07F0DE1943537DC /* TransientErrorToast.swift */; };
+		3F6AF68AC0ACF3D4633DCF8A /* AppUpdateGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C4679E86FED12B9EC257609 /* AppUpdateGate.swift */; };
 		44DECCC76F5FDCC3EFE0CD8F /* ReadyGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B750F432A9C0433A9A47AF7 /* ReadyGate.swift */; };
 		44FEDD5CDAD051B03ADDA112 /* GeneratedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64602A5999FED452D08D1C8C /* GeneratedModels.swift */; };
+		49A036A9D16D51F2FFB483E3 /* AppUpdateGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C4679E86FED12B9EC257609 /* AppUpdateGate.swift */; };
 		5BBFD2F3B03E444C700F5816 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EABD866E9AC51742D968074F /* LoginView.swift */; };
 		6A03FF58E558F752474F6C0A /* EditProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E6670A9BDFC226279D701BD /* EditProfileView.swift */; };
 		6FFD71C84DA4E6D28B52B3F1 /* BaoDataLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 485130EEA843002A5A5DB5A5 /* BaoDataLoader.swift */; };
@@ -32,12 +35,14 @@
 		8A6C9BCE892E230AA377850F /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53A537649A2A0EBDECE7A3E3 /* ProfileView.swift */; };
 		9C6977DEE3622DBE70953050 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32E6CB5948329766B66CE0C2 /* AppState.swift */; };
 		9EB87E8D302E544E4F7A9EEF /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 135CFAE383816AA82D2E7ABC /* ContentView.swift */; };
+		A481F4F5212EC808D84D4046 /* AppUpdateModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D620D72A4F37D33F32BF8BDF /* AppUpdateModel.swift */; };
 		A4E43EB1E5D8E265B2700918 /* AuthModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96C72B731DF726BEAC5530EC /* AuthModel.swift */; };
 		A91E5E9DDA71ED6CC05DEE8C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 145FA2287630E2F15774810F /* Assets.xcassets */; };
 		A992A475798C9E1AD8F93786 /* PrimitiveAppTemplateApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19C365250FD7348EB25D348 /* PrimitiveAppTemplateApp.swift */; };
 		AA363B22A6F2BD4274125D0C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 145FA2287630E2F15774810F /* Assets.xcassets */; };
 		AA7B26B2F6BDD881262881F8 /* ReadyGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B750F432A9C0433A9A47AF7 /* ReadyGate.swift */; };
 		AE0AA3A3117050DF5D4784E7 /* JsBaoClientUI in Frameworks */ = {isa = PBXBuildFile; productRef = 96DC34D9EECE6ADAF12FCC59 /* JsBaoClientUI */; };
+		B1020B8B9F9EB47E20DE1C1A /* AppUpdateBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 809CD0CBDF9989A6A2BE96A2 /* AppUpdateBanner.swift */; };
 		B697AB3B29D058D2A537445F /* AppState+Links.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBF6960B8EADAA94558B2AEA /* AppState+Links.swift */; };
 		B911E91085F4CCA816449001 /* primitive.json in Resources */ = {isa = PBXBuildFile; fileRef = 22D4EDF4ABD3438AF6ED5C83 /* primitive.json */; };
 		BD39685EC6EE7F312B967D0A /* AuthGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 860CFCA19510EA0B2F96D1D5 /* AuthGate.swift */; };
@@ -48,6 +53,7 @@
 		E4D09BDA1A56BEC49AED16B8 /* JsBaoClient in Frameworks */ = {isa = PBXBuildFile; productRef = E04E112D3C75606E8BF5EAF1 /* JsBaoClient */; };
 		E799B61943DCC3092736DD2B /* JsBaoClient in Frameworks */ = {isa = PBXBuildFile; productRef = E0D50AB18D6C7C6AA4C58FF5 /* JsBaoClient */; };
 		F6E8F92D571DD37378AF80DC /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53A537649A2A0EBDECE7A3E3 /* ProfileView.swift */; };
+		FF1101B328D6E2387DB4247F /* AppUpdateBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 809CD0CBDF9989A6A2BE96A2 /* AppUpdateBanner.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -75,12 +81,15 @@
 		64602A5999FED452D08D1C8C /* GeneratedModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratedModels.swift; sourceTree = "<group>"; };
 		6B750F432A9C0433A9A47AF7 /* ReadyGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadyGate.swift; sourceTree = "<group>"; };
 		6F3F428E28630F22EF31744B /* PrimitiveAppTemplateUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PrimitiveAppTemplateUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7C4679E86FED12B9EC257609 /* AppUpdateGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateGate.swift; sourceTree = "<group>"; };
+		809CD0CBDF9989A6A2BE96A2 /* AppUpdateBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateBanner.swift; sourceTree = "<group>"; };
 		860CFCA19510EA0B2F96D1D5 /* AuthGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthGate.swift; sourceTree = "<group>"; };
 		8C31B7DDF07F0DE1943537DC /* TransientErrorToast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransientErrorToast.swift; sourceTree = "<group>"; };
 		96C72B731DF726BEAC5530EC /* AuthModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthModel.swift; sourceTree = "<group>"; };
 		9814C93D1BCC3782D1267EF2 /* PrimitiveAppTemplate.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PrimitiveAppTemplate.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ADCCB791BA52ED925B364656 /* PrimitiveAppTemplate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PrimitiveAppTemplate.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D19C365250FD7348EB25D348 /* PrimitiveAppTemplateApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimitiveAppTemplateApp.swift; sourceTree = "<group>"; };
+		D620D72A4F37D33F32BF8BDF /* AppUpdateModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateModel.swift; sourceTree = "<group>"; };
 		DBF6960B8EADAA94558B2AEA /* AppState+Links.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+Links.swift"; sourceTree = "<group>"; };
 		EABD866E9AC51742D968074F /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -162,6 +171,7 @@
 				170A6A5E4718819791964BE1 /* AppConfig.swift */,
 				32E6CB5948329766B66CE0C2 /* AppState.swift */,
 				DBF6960B8EADAA94558B2AEA /* AppState+Links.swift */,
+				D620D72A4F37D33F32BF8BDF /* AppUpdateModel.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -169,6 +179,8 @@
 		898260CA33E2084A93EE1E01 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				809CD0CBDF9989A6A2BE96A2 /* AppUpdateBanner.swift */,
+				7C4679E86FED12B9EC257609 /* AppUpdateGate.swift */,
 				135CFAE383816AA82D2E7ABC /* ContentView.swift */,
 				8C31B7DDF07F0DE1943537DC /* TransientErrorToast.swift */,
 			);
@@ -466,6 +478,9 @@
 				70AD3BB4CD93516FE60EEF66 /* AppConfig.swift in Sources */,
 				859F928D9C640044F88DA2C6 /* AppState+Links.swift in Sources */,
 				84AA4611722E434743C20C72 /* AppState.swift in Sources */,
+				B1020B8B9F9EB47E20DE1C1A /* AppUpdateBanner.swift in Sources */,
+				49A036A9D16D51F2FFB483E3 /* AppUpdateGate.swift in Sources */,
+				3938F900054C165D76CE4EC3 /* AppUpdateModel.swift in Sources */,
 				BD39685EC6EE7F312B967D0A /* AuthGate.swift in Sources */,
 				A4E43EB1E5D8E265B2700918 /* AuthModel.swift in Sources */,
 				88D6A9E3586112F66CA59B20 /* BaoDataLoader.swift in Sources */,
@@ -489,6 +504,9 @@
 				0050460DE67C41317B17B805 /* AppConfig.swift in Sources */,
 				B697AB3B29D058D2A537445F /* AppState+Links.swift in Sources */,
 				9C6977DEE3622DBE70953050 /* AppState.swift in Sources */,
+				FF1101B328D6E2387DB4247F /* AppUpdateBanner.swift in Sources */,
+				3F6AF68AC0ACF3D4633DCF8A /* AppUpdateGate.swift in Sources */,
+				A481F4F5212EC808D84D4046 /* AppUpdateModel.swift in Sources */,
 				151321771B484EDC6E5B4D4A /* AuthGate.swift in Sources */,
 				0D18F921FF784D09A3AE6A89 /* AuthModel.swift in Sources */,
 				6FFD71C84DA4E6D28B52B3F1 /* BaoDataLoader.swift in Sources */,

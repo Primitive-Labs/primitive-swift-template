@@ -228,8 +228,17 @@ final class BaoDataLoader<Data>: ObservableObject {
         }
     }
 
-    /// Pause flag. While `true`, no loads (manual or scheduled) run.
-    var isPaused: Bool = false
+    /// Pause flag. While `true`, no loads (manual or scheduled) run. A reload
+    /// asked for while paused (an event trigger, `reload()`, `ready` turning
+    /// `true`) is kept, and runs once when the flag goes back to `false`.
+    var isPaused: Bool = false {
+        didSet {
+            if oldValue, !isPaused, reloadPendingWhilePaused {
+                reloadPendingWhilePaused = false
+                scheduleReload(reactive: true)
+            }
+        }
+    }
 
     /// Debounce interval for scheduled reloads. Default 50ms.
     var debounceInterval: TimeInterval = 0.05
@@ -249,6 +258,10 @@ final class BaoDataLoader<Data>: ObservableObject {
     private var subscriptions: [EventSubscription] = []
     private var reloadTask: Task<Void, Never>?
     private var loadGeneration: Int = 0
+
+    /// A reload was turned away because the loader was paused. Ending the
+    /// pause runs it, once, however many arrived.
+    private var reloadPendingWhilePaused = false
 
     /// Timer that flips `skeletonDelayElapsed` once `skeletonDelay` passes while
     /// a first load is in flight. `nil` when not armed.
@@ -312,7 +325,7 @@ final class BaoDataLoader<Data>: ObservableObject {
 
         installSubscriptions(client: client, triggers: subscribeTo)
 
-        if ready && !isPaused {
+        if ready {
             scheduleReload()
         }
     }
@@ -325,6 +338,7 @@ final class BaoDataLoader<Data>: ObservableObject {
         reloadTask?.cancel()
         reloadTask = nil
         loadGeneration &+= 1
+        reloadPendingWhilePaused = false
         client = nil
         loadClosure = nil
         onErrorCallback = nil
@@ -391,7 +405,11 @@ final class BaoDataLoader<Data>: ObservableObject {
     ///   first-load fast path there would cancel and restart a load per record
     ///   instead of coalescing the burst into one.
     private func scheduleReload(reactive: Bool = false) {
-        guard ready, !isPaused, loadClosure != nil else { return }
+        guard ready, loadClosure != nil else { return }
+        if isPaused {
+            reloadPendingWhilePaused = true
+            return
+        }
         reloadTask?.cancel()
         // Retire the load in flight now rather than when the reload starts: a
         // reload has been decided on, so a load that resolves during the
@@ -413,8 +431,13 @@ final class BaoDataLoader<Data>: ObservableObject {
     }
 
     private func performLoad() async {
-        guard ready, !isPaused else { return }
+        guard ready else { return }
         guard let client, let load = loadClosure else { return }
+        if isPaused {
+            // A reload that was due when the pause began: run it on resume.
+            reloadPendingWhilePaused = true
+            return
+        }
 
         loadGeneration &+= 1
         let generation = loadGeneration
@@ -476,9 +499,7 @@ final class BaoDataLoader<Data>: ObservableObject {
         }
 
         refreshShowSkeleton()
-        if !isPaused, loadClosure != nil {
-            scheduleReload()
-        }
+        scheduleReload()
     }
 
     // MARK: - Anti-flash skeleton gating
@@ -546,8 +567,8 @@ final class BaoDataLoader<Data>: ObservableObject {
         // result lands.
         let scheduleReloadFromEvent: @Sendable () -> Void = { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                guard self.ready, !self.isPaused else { return }
+                guard let self, self.ready else { return }
+                // `scheduleReload` keeps the reload for later while paused.
                 self.scheduleReload(reactive: true)
             }
         }

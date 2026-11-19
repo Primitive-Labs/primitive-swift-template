@@ -37,13 +37,19 @@ struct AuthGate<Content: View>: View {
                 LoadingView(message: "Connecting...")
             }
         }
+        // Also on appear: a view that replaces this one for a while (the
+        // update gate) can hide a sign-in, and `onChange` only hears changes
+        // made while this view is on screen.
+        .onAppear {
+            Task { await appState.connectIfSignedIn() }
+        }
         .onChange(of: auth.isAuthenticated) { _, authenticated in
             if !authenticated {
                 hasConnectedOnce = false
                 onboarding = nil
             }
-            if authenticated && !appState.isConnected {
-                Task { await appState.connectClient() }
+            if authenticated {
+                Task { await appState.connectIfSignedIn() }
             }
         }
         .onChange(of: appState.isConnected) { _, connected in

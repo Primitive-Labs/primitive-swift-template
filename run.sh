@@ -38,4 +38,17 @@ bash scripts/resolve-primitive-config.sh
 # compiler and SourceKit (Xcode / VS Code) both read them — see its header.
 bash scripts/codegen.sh
 
+# ────────────────────────────────────────────────────────────────────────────
+# The app's version
+# ────────────────────────────────────────────────────────────────────────────
+# A bare `swift run` has no bundle, so no version for the client to report.
+# Hand it MARKETING_VERSION from project.yml as PRIMITIVE_APP_VERSION, which a
+# debug build (this one) reports in place of the bundle version; a value the
+# caller already set wins, which is how to preview the update banner and gate.
+if [ -z "${PRIMITIVE_APP_VERSION:-}" ]; then
+    PRIMITIVE_APP_VERSION="$(bash scripts/app-version.sh)"
+fi
+export PRIMITIVE_APP_VERSION
+echo "App version: $PRIMITIVE_APP_VERSION" >&2
+
 swift run primitive-app-template ${APP_ARGS+"${APP_ARGS[@]}"}

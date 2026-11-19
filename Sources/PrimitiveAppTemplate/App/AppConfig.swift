@@ -90,6 +90,28 @@ struct AppConfig: Equatable, Sendable {
         ))
     }
 
+    /// The environment variable that replaces the bundle version the client
+    /// reports, in debug builds only.
+    static let appVersionEnvironmentKey = "PRIMITIVE_APP_VERSION"
+
+    /// In a debug build, the trimmed `PRIMITIVE_APP_VERSION` from
+    /// `environment`, so a developer (and the UI tests) can preview the update
+    /// banner and gate without shipping an old build; `./run.sh` sets it from
+    /// `MARKETING_VERSION` in `project.yml` unless it is already set. Nil when
+    /// it is unset or blank, and always nil in a release build. The client
+    /// stops at construction, naming the value, when it is not a legal version.
+    static func debugAppVersion(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> String? {
+        #if DEBUG
+        guard let value = environment[appVersionEnvironmentKey]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty else { return nil }
+        return value
+        #else
+        return nil
+        #endif
+    }
+
     /// The `PrimitiveOAuthRedirectURI` value, or nil when the key is absent,
     /// empty, or not a string.
     static func oauthRedirectUri(infoDictionary: [String: Any]?) -> String? {

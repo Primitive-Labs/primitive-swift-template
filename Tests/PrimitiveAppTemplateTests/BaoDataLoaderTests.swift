@@ -146,6 +146,49 @@ final class BaoDataLoaderTests: XCTestCase {
         await client.destroy()
     }
 
+    func testAChangeWhilePausedReloadsOnceWhenThePauseEnds() async throws {
+        let client = offlineClient()
+        let change = ModelChange()
+        let loader = BaoDataLoader<Int>()
+        loader.debounceInterval = 0.01
+        let count = counting(loader, client: client, triggers: [.onModel(subscribe: change.subscribe)])
+        try await eventually("the first load") { count.value == 1 }
+
+        // Nothing changed while paused: resuming loads nothing.
+        loader.isPaused = true
+        loader.isPaused = false
+        try await settle()
+        XCTAssertEqual(count.value, 1)
+
+        loader.isPaused = true
+        change.fire()
+        change.fire()
+        try await settle()
+        XCTAssertEqual(count.value, 1, "nothing loads while paused")
+
+        loader.isPaused = false
+        try await eventually("a reload when the pause ends") { count.value == 2 }
+        try await settle()
+        XCTAssertEqual(count.value, 2, "exactly one reload")
+        XCTAssertEqual(loader.data, 2)
+        loader.unbind()
+        await client.destroy()
+    }
+
+    func testALoaderBoundWhilePausedLoadsWhenThePauseEnds() async throws {
+        let client = offlineClient()
+        let loader = BaoDataLoader<Int>()
+        loader.isPaused = true
+        let count = counting(loader, client: client, triggers: [])
+        try await settle()
+        XCTAssertEqual(count.value, 0)
+
+        loader.isPaused = false
+        try await eventually("the first load after the pause") { count.value == 1 }
+        loader.unbind()
+        await client.destroy()
+    }
+
     func testBindingAgainReplacesTheSubscriptions() async throws {
         let client = offlineClient()
         let installs = LoadCount()

@@ -546,52 +546,63 @@ EOF
     # "This app is invite-only. You've been added to the waitlist." Uses the
     # CLI's effective-settings view — no bash config parsing.
     if [ "$ok" = "1" ]; then
-        if ! command -v primitive >/dev/null 2>&1; then
-            fail "ui_signin's settings preflight needs the 'primitive' CLI on PATH (install it and 'primitive login')."
-            ok=0
-        else
-            # Values reach Python through the environment, never through
-            # string interpolation: an apostrophe in the address (o'brien@…)
-            # would otherwise raise a SyntaxError, and the empty output would
-            # read as "no problem" — a silently passing preflight.
-            local base_email problem settings_json settings_err
-            base_email=$(SMOKE_TEST_EMAIL="$TEST_EMAIL" python3 -c "
+        # Values reach Python through the environment, never through
+        # string interpolation: an apostrophe in the address (o'brien@…)
+        # would otherwise raise a SyntaxError, and the empty output would
+        # read as "no problem" — a silently passing preflight.
+        local base_email problem settings_json settings_err
+        base_email=$(SMOKE_TEST_EMAIL="$TEST_EMAIL" python3 -c "
 import os
 e = os.environ['SMOKE_TEST_EMAIL']
 local, _, domain = e.partition('@')
 print(local.split('+', 1)[0] + '@' + domain)
 ") || base_email=""
-            if [ -z "$base_email" ]; then
-                # Returns instead of setting ok=0 like the checks around it:
-                # every remaining check needs $base_email, so continuing would
-                # only add misleading "not in testAccountBaseEmails []" noise
-                # on top of the real problem.
-                fail "ui_signin prerequisite not met: could not derive the base address from $TEST_EMAIL (is python3 on PATH?)"
-                return 1
-            fi
-            # Capture the CLI's output and status explicitly. Letting the
-            # failure flow through a pipeline would abort the whole script
-            # under `set -euo pipefail` before this preflight can print the
-            # actionable message it exists to print.
-            # The CLI's own stderr is kept (in a temp file, so the command
-            # substitution still captures only stdout) and echoed under the
-            # guidance below: "could not read settings" alone is rarely
-            # enough to act on, but the CLI usually says exactly what is
-            # wrong.
-            local settings_err_file
-            settings_err_file=$(mktemp)
-            settings_json=$(primitive apps get --json 2>"$settings_err_file") || settings_json=""
-            settings_err=$(cat "$settings_err_file")
-            rm -f "$settings_err_file"
-            problem=$(SMOKE_SETTINGS_JSON="$settings_json" \
-                      SMOKE_BASE_EMAIL="$base_email" \
-                      SMOKE_TEST_EMAIL="$TEST_EMAIL" \
-                      SMOKE_INVITED_ACK="${PRIMITIVE_SMOKE_TEST_EMAIL_INVITED:-}" \
-                      python3 -c "
+        if [ -z "$base_email" ]; then
+            # Returns instead of setting ok=0 like the checks around it:
+            # every remaining check needs $base_email, so continuing would
+            # only add misleading "not in testAccountBaseEmails []" noise
+            # on top of the real problem.
+            fail "ui_signin prerequisite not met: could not derive the base address from $TEST_EMAIL (is python3 on PATH?)"
+            return 1
+        fi
+        # Capture the CLI's output and status explicitly. Letting the
+        # failure flow through a pipeline would abort the whole script
+        # under `set -euo pipefail` before this preflight can print the
+        # actionable message it exists to print.
+        # The CLI's own stderr is kept (in a temp file, so the command
+        # substitution still captures only stdout) and echoed under the
+        # guidance below: "could not read settings" alone is rarely
+        # enough to act on, but the CLI usually says exactly what is
+        # wrong.
+        local settings_err_file
+        settings_err_file=$(mktemp)
+        # The CLI is the one `scripts/codegen.sh` resolves — PRIMITIVE_CLI,
+        # then an installed `primitive`, then `npx` at the version
+        # `.primitive-cli-version` pins — not whatever `primitive` is on
+        # PATH: a project pinned to another CLI (an alpha against an alpha
+        # app) must have its settings read by that CLI, not by a global
+        # production install.
+        local cli_status=0
+        settings_json=$(bash scripts/codegen.sh --run-cli apps get --json 2>"$settings_err_file") \
+            || { cli_status=$?; settings_json=""; }
+        settings_err=$(cat "$settings_err_file")
+        rm -f "$settings_err_file"
+        if [ "$cli_status" = "127" ]; then
+            # No CLI at all. Returns like the base-address check above: every
+            # check below reads the settings this could not fetch.
+            fail "ui_signin prerequisite not met: no Primitive CLI to read the app's settings with."
+            printf '%s\n' "$settings_err" | sed 's/^/[smoke-test]   /' >&2
+            return 1
+        fi
+        problem=$(SMOKE_SETTINGS_JSON="$settings_json" \
+                  SMOKE_BASE_EMAIL="$base_email" \
+                  SMOKE_TEST_EMAIL="$TEST_EMAIL" \
+                  SMOKE_INVITED_ACK="${PRIMITIVE_SMOKE_TEST_EMAIL_INVITED:-}" \
+                  python3 -c "
 import json, os, sys
 base = os.environ['SMOKE_BASE_EMAIL']
 try:
-    # `primitive apps get --json` nests the server settings under `settings`
+    # 'apps get --json' nests the server settings under 'settings'
     # alongside the app's id and name (#2759); a member who cannot read them
     # gets a null there, which is the same 'cannot see settings' case as a
     # failed call.
@@ -629,13 +640,13 @@ elif mode != 'public' and not invited_ack:
           'a pre-invited address; this check just cannot see invitations.'); sys.exit(0)
 print('')
 ") || problem="the settings preflight could not run (python3 exited non-zero)"
-            if [ -n "$problem" ]; then
-                fail "ui_signin prerequisite not met: $problem"
-                if [ -n "$settings_err" ]; then
-                    echo "[smoke-test]   The CLI said:" >&2
-                    printf '%s\n' "$settings_err" | sed 's/^/[smoke-test]     /' >&2
-                fi
-                cat >&2 <<EOF
+        if [ -n "$problem" ]; then
+            fail "ui_signin prerequisite not met: $problem"
+            if [ -n "$settings_err" ]; then
+                echo "[smoke-test]   The CLI said:" >&2
+                printf '%s\n' "$settings_err" | sed 's/^/[smoke-test]     /' >&2
+            fi
+            cat >&2 <<EOF
 [smoke-test]   Fix it via the current settings workflow, e.g. in app.toml:
 [smoke-test]     [app]
 [smoke-test]     mode = "public"
@@ -649,8 +660,7 @@ print('')
 [smoke-test]   $TEST_EMAIL (that exact address, role member) and re-run with
 [smoke-test]   PRIMITIVE_SMOKE_TEST_EMAIL_INVITED=1.
 EOF
-                ok=0
-            fi
+            ok=0
         fi
     fi
 

@@ -83,6 +83,25 @@ final class AppStateTests: XCTestCase {
         await TestApp.tearDown(app)
     }
 
+    /// What `AuthGate` runs when it comes back on screen (after the update
+    /// gate lifts): signed out it does nothing; signed in while nothing
+    /// connected (the sign-in finished while the gate hid `AuthGate`), it
+    /// connects and loads the profile.
+    func testConnectIfSignedInConnectsASignInNoOneConnected() async throws {
+        let app = try await TestApp.initialized()
+        await app.connectIfSignedIn()
+        XCTAssertFalse(app.isConnected)
+
+        await app.auth.verifyOtp(email: try TestEnvironment.fromEnvironment().email, code: TestEnvironment.otpCode)
+        try await eventually("signed in") { app.auth.isAuthenticated }
+        XCTAssertFalse(app.isConnected, "nothing connects a sign-in by itself")
+
+        await app.connectIfSignedIn()
+        XCTAssertTrue(app.isConnected)
+        XCTAssertFalse(app.userEmail.isEmpty)
+        await TestApp.tearDown(app)
+    }
+
     func testSignOutDisposesTrackedDb3sEvictsThemAndClearsTheAccount() async throws {
         let app = try await TestApp.signedIn()
         let client = try XCTUnwrap(app.client)

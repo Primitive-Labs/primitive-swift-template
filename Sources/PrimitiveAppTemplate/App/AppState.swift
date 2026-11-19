@@ -53,6 +53,8 @@ final class AppState: ObservableObject {
     // MARK: - Client
 
     let auth: AuthModel
+    /// The update banner's and gate's state (`AppUpdateBanner`, `AppUpdateGate`).
+    let appUpdate: AppUpdateModel
     private(set) var client: JsBaoClient?
     private(set) var config: AppConfig?
 
@@ -71,17 +73,21 @@ final class AppState: ObservableObject {
     /// finishes it.
     private var resumesConnectOnConnected = false
 
-    init(auth: AuthModel = AuthModel()) {
+    init(auth: AuthModel = AuthModel(), appUpdate: AppUpdateModel = AppUpdateModel()) {
         self.auth = auth
+        self.appUpdate = appUpdate
     }
 
     /// Build the client and start listening for sign-in. Loads
     /// `primitive.json` (from `configSearchPaths` when given) unless `config`
-    /// is; `storage` is where the client keeps its local data.
+    /// is; `storage` is where the client keeps its local data. `appVersion`
+    /// replaces the bundle version the client reports; by default it is
+    /// `PRIMITIVE_APP_VERSION` in a debug build and nil otherwise.
     func initialize(
         config: AppConfig? = nil,
         storage: StorageConfig = .sqlite(),
-        configSearchPaths: [URL]? = nil
+        configSearchPaths: [URL]? = nil,
+        appVersion: String? = AppConfig.debugAppVersion()
     ) async {
         guard client == nil else { return }
         let resolved: AppConfig
@@ -99,7 +105,7 @@ final class AppState: ObservableObject {
         }
         self.config = resolved
 
-        let client = JsBaoClient(options: Self.clientOptions(config: resolved, storage: storage))
+        let client = JsBaoClient(options: Self.clientOptions(config: resolved, storage: storage, appVersion: appVersion))
         // The app's web origin: incoming universal links are trusted from it,
         // and the client points an emailed link at its `/oauth/callback`.
         client.links.appBaseURL = AppConfig.linksBaseURL(webUrl: resolved.webUrl)
@@ -130,6 +136,7 @@ final class AppState: ObservableObject {
             }
         }
         auth.attach(to: client)
+        appUpdate.attach(to: client, appId: resolved.appId, appName: resolved.appName)
         signOutSubscription = auth.$isAuthenticated
             .removeDuplicates()
             .dropFirst()
@@ -143,8 +150,13 @@ final class AppState: ObservableObject {
     /// The client options `initialize` builds the client with: a persisted
     /// session, the passkey relying party `webUrl` implies, and the app's
     /// `oauthRedirectUri` forwarded unchanged (nil unless the
-    /// `PrimitiveOAuthRedirectURI` Info.plist key is set).
-    static func clientOptions(config: AppConfig, storage: StorageConfig) -> JsBaoClientOptions {
+    /// `PrimitiveOAuthRedirectURI` Info.plist key is set), and `appVersion`
+    /// in place of the bundle version when given.
+    static func clientOptions(
+        config: AppConfig,
+        storage: StorageConfig,
+        appVersion: String? = AppConfig.debugAppVersion()
+    ) -> JsBaoClientOptions {
         JsBaoClientOptions(
             apiUrl: config.serverUrl,
             wsUrl: config.wsUrl,
@@ -160,7 +172,8 @@ final class AppState: ObservableObject {
                 passkeyRpId: AppConfig.defaultPasskeyRpId(webUrl: config.webUrl),
                 oauthRedirectUri: config.oauthRedirectUri
             ),
-            autoNetwork: false
+            autoNetwork: false,
+            appVersion: appVersion
         )
     }
 
@@ -195,6 +208,15 @@ final class AppState: ObservableObject {
         isConnected = true
         connectionStatus = "Connected"
         await refreshProfile()
+    }
+
+    /// Connect when a user is signed in and the socket is down; otherwise do
+    /// nothing. `AuthGate` calls this when sign-in changes and each time it
+    /// appears, so a sign-in that finished while the gate was off screen
+    /// (the update gate replaces it) still connects when it comes back.
+    func connectIfSignedIn() async {
+        guard auth.isAuthenticated, !isConnected else { return }
+        await connectClient()
     }
 
     static let connectionErrorMessage = "Connection error: could not connect"

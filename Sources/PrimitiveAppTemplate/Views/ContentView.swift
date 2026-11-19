@@ -56,6 +56,11 @@ struct ContentView: View {
             guard let url = activity.webpageURL else { return }
             route(url)
         }
+        // The update banner (`updateAvailable` / `updateRecommended`) and the
+        // gate (`updateRequired`), from `[clients.ios]` / `[clients.macos]`
+        // in app.toml. Each is one view: delete its file and its line here.
+        .safeAreaInset(edge: .top, spacing: 0) { AppUpdateBanner(model: appState.appUpdate) }
+        .appUpdateGate(appState.appUpdate)
     }
 
     /// One routing path for every transport that can deliver a link.

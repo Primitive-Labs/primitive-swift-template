@@ -19,6 +19,8 @@
 #
 # `down` checks that `--env <localName>` is the child, runs the app's own
 # scripts/child-app-teardown, then deletes the child and its local state.
+# When the child was the selected environment, `down` then selects its parent,
+# so the next `primitive` command targets the parent app.
 # `--skip-teardown` deletes without running the hook (and without the check),
 # leaving anything the child created outside the platform behind.
 #
@@ -375,8 +377,12 @@ down() {
   run --env "$PARENT" apps children delete "$SLUG" --yes
   [ "$CODE" = 0 ] || fail "'primitive --env $PARENT apps children delete $SLUG --yes' failed."
   say "Deleted the child \"$SLUG\" ($CHILD_APP_ID)."
+  # Deleting the selected child clears the selection, and a cleared selection
+  # falls back to the committed default, which need not be the parent.
   if [ "$(json_get "$got" selected)" = true ]; then
-    say "\"$SLUG\" was selected; run 'primitive env use $PARENT' to select its parent."
+    run env use "$PARENT"
+    [ "$CODE" = 0 ] || fail "'primitive env use $PARENT' failed. Run it again to select the parent."
+    say "\"$SLUG\" was selected; its parent \"$PARENT\" is selected now."
   fi
 }
 

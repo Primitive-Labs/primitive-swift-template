@@ -28,17 +28,20 @@ primitive-swift-template/
 ├── fastlane/                           ← TestFlight + App Store lanes (see Distribution below)
 ├── archive.sh                          ← Xcode-account archives (not the TestFlight path — see Distribution)
 ├── scripts/codegen.sh                  ← The one codegen entry point every build path runs
+├── scripts/app-version.sh              ← Prints MARKETING_VERSION from project.yml (run.sh, build.sh)
 ├── scripts/smoke-test.sh               ← Simulator smoke tests (launch + opt-in idb sign-in)
 └── Sources/PrimitiveAppTemplate/
     ├── PrimitiveAppTemplateApp.swift   ← @main entry: creates AppState, injects it
     ├── bao-codegen.json                ← The db3 type file codegen reads (none yet)
-    ├── App/                            ← AppConfig (primitive.json), AppState, link routing
+    ├── App/                            ← AppConfig (primitive.json), AppState, link routing, AppUpdateModel
     ├── Auth/                           ← AuthModel, LoginView, AuthGate, onboarding
     ├── Profile/                        ← ProfileView, EditProfileView, avatar and profile saving
     ├── Data/                           ← BaoDataLoader, ReadyGate
     ├── Models/Generated/               ← Codegen output — never edit by hand
     └── Views/
         ├── ContentView.swift           ← Auth gate + tab view + Home placeholder
+        ├── AppUpdateBanner.swift       ← "Update available / recommended" banner
+        ├── AppUpdateGate.swift         ← "Update required" gate, in place of the app
         └── TransientErrorToast.swift   ← Toast for per-mutation, recoverable errors
 └── Tests/PrimitiveAppTemplateTests/
     ├── ExampleTests.swift              ← One test that signs in and reads the profile
@@ -63,6 +66,20 @@ It also owns the two error channels — `errorMessage` (a full-screen alert, for
 ### `ContentView.swift` — tabs and links
 
 A `TabView` with `HomeView` (placeholder) and `ProfileView`. It wires the two error channels and link routing — `.onOpenURL` for the custom scheme and `.onContinueUserActivity(NSUserActivityTypeBrowsingWeb)` for universal links, the only delivery on macOS. `appState.routePlatformLink(_:)` accepts invitations and hands sign-in links to the client; your own routes go in the `.notAPlatformLink` branch.
+
+### Update banner and gate
+
+The app follows its version policy, `[clients.ios]` and `[clients.macos]` in `app.toml` (`latest`, `minRecommended`, `minRequired`, `updateUrl`), through `client.appVersion`. `AppUpdateModel` (`App/AppUpdateModel.swift`, owned by `AppState` as `appUpdate`) holds what the two views show:
+
+- **`updateAvailable` or `updateRecommended`**: `AppUpdateBanner` at the top of the window, on the login screen and inside the app, with Dismiss and, when the policy has an `updateUrl`, Update. Dismiss hides it on this device until a new reason appears: a raised `latest`, a raised `minRecommended`, or a move from available to recommended.
+- **`updateRequired`**: `AppUpdateGate` replaces the whole app. It cannot be dismissed; with an `updateUrl` its Update button opens it. It lifts by itself when the status changes.
+- **`current` or `unknown`** (no version, no policy yet, no table for the platform): neither.
+
+The model keeps itself in step with the policy: it refetches after attaching and on each return to the foreground, and re-reads the client every few seconds while the gate shows. Neither view does any of that, so each can go: delete `Views/AppUpdateBanner.swift` and its `.safeAreaInset` line in `ContentView.swift`, or `Views/AppUpdateGate.swift` and its `.appUpdateGate` line. The app builds on both platforms with either removed, or both.
+
+The version the client reports is the bundle's `CFBundleShortVersionString`, which comes from `MARKETING_VERSION` in `project.yml` on every path: Xcode builds take it directly, `./build.sh` writes it into the bundle it makes, and `./run.sh` (a `swift run`, which has no bundle) hands it to the app as `PRIMITIVE_APP_VERSION`. A plain `swift run` without the script reports no version, so the status is `unknown` and neither view shows.
+
+To preview a state, set `PRIMITIVE_APP_VERSION` to the version you want to pretend to be: `PRIMITIVE_APP_VERSION=1.0 ./run.sh`, or in Xcode's scheme under Run → Arguments → Environment Variables. Only debug builds honour it, and a value you set wins over the one `./run.sh` supplies.
 
 ## Customizing it
 
@@ -147,7 +164,7 @@ scripts/child-app.sh up feature-x
 scripts/child-app.sh down feature-x
 ```
 
-`up` creates the child (or attaches or resumes one that exists), checks that it is the environment it acts on, runs your `scripts/child-app-init`, pushes the tree into it and selects it. Rerun it to resume an interrupted run. `down` runs your `scripts/child-app-teardown`, then deletes the child and its local state.
+`up` creates the child (or attaches or resumes one that exists), checks that it is the environment it acts on, runs your `scripts/child-app-init`, pushes the tree into it and selects it. Rerun it to resume an interrupted run. `down` runs your `scripts/child-app-teardown`, then deletes the child and its local state, and selects the parent again when the child was selected.
 
 The template ships neither hook: what a fresh child needs is your app's call. Add them as executable files:
 
@@ -256,6 +273,12 @@ Either way, allow-list the URL: merge it into the existing `[auth].emailRedirect
 - `bash scripts/smoke-test.sh ui_signin` — an [idb](https://fbidb.io/)-driven test that signs in end-to-end and asserts the post-login screen renders. This one needs idb installed and a `+primitivetest` account. Install idb with `bash scripts/setup-idb.sh` — one idempotent command that sets up the Homebrew companion and the `fb-idb` client in a Python 3.12 venv, which the smoke test then finds on its own. Run `bash scripts/smoke-test.sh --list` to see both scenarios.
 
 `ui_signin` is opt-in, so the default run never requires idb.
+
+Before it boots anything, `ui_signin` checks the app's sign-in settings with `apps get --json`. It runs the same Primitive CLI that `scripts/codegen.sh` uses: `PRIMITIVE_CLI` if set, otherwise an installed `primitive`, otherwise `npx` at the version `.primitive-cli-version` pins. A project pinned to an alpha CLI is checked by that CLI, not by a production `primitive` on your PATH:
+
+```bash
+PRIMITIVE_CLI=/path/to/alpha/primitive bash scripts/smoke-test.sh ui_signin
+```
 
 Both scenarios run on a simulator dedicated to this app — `Smoke — <bundle id>`, created on first use — rather than whichever device is booted, so two apps built from this template can smoke-test side by side on one machine. Set `PRIMITIVE_SMOKE_SIM` to pick the device by name yourself, or `PRIMITIVE_SMOKE_SIM_BASE` (default `iPhone 17 Pro`) to change the device type it is created from.
 

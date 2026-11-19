@@ -2,14 +2,28 @@
 # Build and run the Primitive template app as a proper macOS .app bundle
 # Gives you: correct app name in Dock, app icon, standard macOS app behavior
 # Tradeoff: no terminal log output (use Console.app or `log stream` instead)
+#
+#   ./build.sh              # build the bundle and open it
+#   ./build.sh --no-launch  # build the bundle only (for scripts and tests)
 set -e
 cd "$(dirname "$0")"
+
+LAUNCH=1
+for arg in "$@"; do
+    case "$arg" in
+        --no-launch) LAUNCH=0 ;;
+        *) echo "Unknown argument: $arg (usage: ./build.sh [--no-launch])" >&2; exit 1 ;;
+    esac
+done
 
 APP_NAME="Primitive Template"
 BUNDLE_ID="com.primitive.app-template"
 EXECUTABLE="primitive-app-template"
 ASSETS_DIR="Assets.xcassets"
 BUILD_DIR=".build/app-bundle"
+# The bundle's version, from project.yml as the Xcode builds take it.
+APP_VERSION="$(bash scripts/app-version.sh)"
+BUILD_NUMBER="$(bash scripts/app-version.sh --build)"
 
 # primitive.json is a build product resolved from the selected Primitive
 # environment (#2873), and it is copied into the bundle below — so generate it
@@ -68,9 +82,9 @@ cat > "$CONTENTS/Info.plist" << PLIST
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>$BUILD_NUMBER</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
+    <string>$APP_VERSION</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -78,6 +92,11 @@ cat > "$CONTENTS/Info.plist" << PLIST
 </dict>
 </plist>
 PLIST
+
+if [ "$LAUNCH" = 0 ]; then
+    echo "Built $APP_BUNDLE (version $APP_VERSION, build $BUILD_NUMBER); not launching (--no-launch)."
+    exit 0
+fi
 
 echo "Launching $APP_NAME..."
 open "$APP_BUNDLE"
