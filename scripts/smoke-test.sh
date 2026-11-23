@@ -136,65 +136,10 @@ log()  { printf '[smoke-test] %s\n' "$*" >&2; }
 fail() { printf '[smoke-test] FAIL: %s\n' "$*" >&2; return 1; }
 pass() { printf '[smoke-test] PASS: %s\n' "$*" >&2; }
 
-# Echo "<udid> <state>" for the device named $SIM_NAME, or nothing when this
-# machine has no such device. A Booted match wins, so a name that exists on
-# more than one runtime resolves to the one already running. The name is passed
-# through the environment rather than interpolated into the Python source: it
-# carries a bundle id and whatever PRIMITIVE_SMOKE_SIM was set to.
-sim_by_name() {
-    xcrun simctl list devices available -j \
-        | SMOKE_SIM_NAME="$SIM_NAME" python3 -c "
-import json, os, sys
-name = os.environ['SMOKE_SIM_NAME']
-devices = json.load(sys.stdin)['devices'].values()
-matches = [d for dl in devices for d in dl if d.get('name') == name]
-for d in sorted(matches, key=lambda d: d.get('state') != 'Booted'):
-    print(d['udid'], d.get('state', ''))
-    break
-" 2>/dev/null
-}
-
-# Echo the UDID of this app's dedicated simulator, creating it on first use and
-# booting it when it isn't already running. Selection is by name alone, so
-# another app's booted device is never adopted and re-runs stay on the same
-# device (#2971).
-boot_simulator() {
-    local udid state
-    read -r udid state <<<"$(sim_by_name)"
-    if [ -z "${udid:-}" ]; then
-        log "Creating simulator '$SIM_NAME' ($SIM_BASE_DEVICE)..."
-        # Checked explicitly for the same reason the boot below is: a failed
-        # create in a command substitution does not stop the run, and an empty
-        # UDID reaches `simctl install`/`launch` as "the booted device" — the
-        # wrong-device failure this whole function exists to prevent (#2971).
-        local create_err create_status=0
-        create_err="$(mktemp)"
-        udid=$(xcrun simctl create "$SIM_NAME" "$SIM_BASE_DEVICE" 2>"$create_err") \
-            || create_status=$?
-        if [ "$create_status" != "0" ] || [ -z "${udid:-}" ]; then
-            fail "Could not create simulator '$SIM_NAME' from device type '$SIM_BASE_DEVICE'."
-            sed 's/^/[smoke-test]   /' "$create_err" >&2
-            log "  Set PRIMITIVE_SMOKE_SIM_BASE to a device type this Xcode has"
-            log "  (see: xcrun simctl list devicetypes)."
-            rm -f "$create_err"
-            return 1
-        fi
-        rm -f "$create_err"
-        state="Shutdown"
-    fi
-    if [ "$state" != "Booted" ]; then
-        log "Booting '$SIM_NAME' ($udid)..."
-        # Checked explicitly: this function runs inside a command substitution,
-        # which does not inherit `set -e`, so a failed boot would otherwise fall
-        # through and echo a UDID nothing is running on.
-        if ! xcrun simctl boot "$udid"; then
-            fail "Could not boot simulator '$SIM_NAME' ($udid)."
-            return 1
-        fi
-        open -ga Simulator
-    fi
-    echo "$udid"
-}
+# sim_by_name and boot_simulator: the dedicated-simulator helpers this script
+# shares with ./ui-test.sh.
+# shellcheck source=scripts/simulator.sh
+source "scripts/simulator.sh"
 
 # Build for the booted simulator. Sets $APP_PATH to the built .app on success.
 #
@@ -209,10 +154,9 @@ boot_simulator() {
 build_for_simulator() {
     local udid="$1"
     APP_PATH=""
-    # Same Xcode build path as run-ios.sh: the SPM plugin never fires on it, so
-    # both codegens have to run by hand. Through the shared entry point, so
-    # this path cannot regenerate the models while compiling stale workflow
-    # factories — the #2895 bug in miniature. See scripts/codegen.sh.
+    # Same Xcode build path as run-ios.sh: codegen runs first, through the
+    # shared entry point, so the project regenerated below lists every
+    # emitted file. See scripts/codegen.sh.
     log "Running codegen..."
     bash scripts/codegen.sh >/dev/null
 
@@ -382,6 +326,35 @@ idb_wait_id() {
     local deadline=$(( $(date +%s) + timeout ))
     while [ "$(date +%s)" -lt "$deadline" ]; do
         if idb_center_of "$target_id" >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
+# Poll describe-all for up to $1 seconds until one of the identifiers after it
+# appears, and echo the first of them (in argument order) that is present.
+# Returns non-zero on timeout.
+idb_wait_any() {
+    local timeout="$1"
+    shift
+    local deadline=$(( $(date +%s) + timeout ))
+    local found
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        if found=$(idb_cmd ui describe-all 2>/dev/null | SMOKE_IDS="$*" python3 -c "
+import json, os, sys
+try:
+    present = {e.get('AXUniqueId') for e in json.load(sys.stdin)}
+except Exception:
+    sys.exit(2)
+for tid in os.environ['SMOKE_IDS'].split():
+    if tid in present:
+        print(tid)
+        sys.exit(0)
+sys.exit(1)
+"); then
+            echo "$found"
             return 0
         fi
         sleep 1
@@ -573,52 +546,63 @@ EOF
     # "This app is invite-only. You've been added to the waitlist." Uses the
     # CLI's effective-settings view — no bash config parsing.
     if [ "$ok" = "1" ]; then
-        if ! command -v primitive >/dev/null 2>&1; then
-            fail "ui_signin's settings preflight needs the 'primitive' CLI on PATH (install it and 'primitive login')."
-            ok=0
-        else
-            # Values reach Python through the environment, never through
-            # string interpolation: an apostrophe in the address (o'brien@…)
-            # would otherwise raise a SyntaxError, and the empty output would
-            # read as "no problem" — a silently passing preflight.
-            local base_email problem settings_json settings_err
-            base_email=$(SMOKE_TEST_EMAIL="$TEST_EMAIL" python3 -c "
+        # Values reach Python through the environment, never through
+        # string interpolation: an apostrophe in the address (o'brien@…)
+        # would otherwise raise a SyntaxError, and the empty output would
+        # read as "no problem" — a silently passing preflight.
+        local base_email problem settings_json settings_err
+        base_email=$(SMOKE_TEST_EMAIL="$TEST_EMAIL" python3 -c "
 import os
 e = os.environ['SMOKE_TEST_EMAIL']
 local, _, domain = e.partition('@')
 print(local.split('+', 1)[0] + '@' + domain)
 ") || base_email=""
-            if [ -z "$base_email" ]; then
-                # Returns instead of setting ok=0 like the checks around it:
-                # every remaining check needs $base_email, so continuing would
-                # only add misleading "not in testAccountBaseEmails []" noise
-                # on top of the real problem.
-                fail "ui_signin prerequisite not met: could not derive the base address from $TEST_EMAIL (is python3 on PATH?)"
-                return 1
-            fi
-            # Capture the CLI's output and status explicitly. Letting the
-            # failure flow through a pipeline would abort the whole script
-            # under `set -euo pipefail` before this preflight can print the
-            # actionable message it exists to print.
-            # The CLI's own stderr is kept (in a temp file, so the command
-            # substitution still captures only stdout) and echoed under the
-            # guidance below: "could not read settings" alone is rarely
-            # enough to act on, but the CLI usually says exactly what is
-            # wrong.
-            local settings_err_file
-            settings_err_file=$(mktemp)
-            settings_json=$(primitive apps get --json 2>"$settings_err_file") || settings_json=""
-            settings_err=$(cat "$settings_err_file")
-            rm -f "$settings_err_file"
-            problem=$(SMOKE_SETTINGS_JSON="$settings_json" \
-                      SMOKE_BASE_EMAIL="$base_email" \
-                      SMOKE_TEST_EMAIL="$TEST_EMAIL" \
-                      SMOKE_INVITED_ACK="${PRIMITIVE_SMOKE_TEST_EMAIL_INVITED:-}" \
-                      python3 -c "
+        if [ -z "$base_email" ]; then
+            # Returns instead of setting ok=0 like the checks around it:
+            # every remaining check needs $base_email, so continuing would
+            # only add misleading "not in testAccountBaseEmails []" noise
+            # on top of the real problem.
+            fail "ui_signin prerequisite not met: could not derive the base address from $TEST_EMAIL (is python3 on PATH?)"
+            return 1
+        fi
+        # Capture the CLI's output and status explicitly. Letting the
+        # failure flow through a pipeline would abort the whole script
+        # under `set -euo pipefail` before this preflight can print the
+        # actionable message it exists to print.
+        # The CLI's own stderr is kept (in a temp file, so the command
+        # substitution still captures only stdout) and echoed under the
+        # guidance below: "could not read settings" alone is rarely
+        # enough to act on, but the CLI usually says exactly what is
+        # wrong.
+        local settings_err_file
+        settings_err_file=$(mktemp)
+        # The CLI is the one `scripts/codegen.sh` resolves — PRIMITIVE_CLI,
+        # then an installed `primitive`, then `npx` at the version
+        # `.primitive-cli-version` pins — not whatever `primitive` is on
+        # PATH: a project pinned to another CLI (an alpha against an alpha
+        # app) must have its settings read by that CLI, not by a global
+        # production install.
+        local cli_status=0
+        settings_json=$(bash scripts/codegen.sh --run-cli apps get --json 2>"$settings_err_file") \
+            || { cli_status=$?; settings_json=""; }
+        settings_err=$(cat "$settings_err_file")
+        rm -f "$settings_err_file"
+        if [ "$cli_status" = "127" ]; then
+            # No CLI at all. Returns like the base-address check above: every
+            # check below reads the settings this could not fetch.
+            fail "ui_signin prerequisite not met: no Primitive CLI to read the app's settings with."
+            printf '%s\n' "$settings_err" | sed 's/^/[smoke-test]   /' >&2
+            return 1
+        fi
+        problem=$(SMOKE_SETTINGS_JSON="$settings_json" \
+                  SMOKE_BASE_EMAIL="$base_email" \
+                  SMOKE_TEST_EMAIL="$TEST_EMAIL" \
+                  SMOKE_INVITED_ACK="${PRIMITIVE_SMOKE_TEST_EMAIL_INVITED:-}" \
+                  python3 -c "
 import json, os, sys
 base = os.environ['SMOKE_BASE_EMAIL']
 try:
-    # `primitive apps get --json` nests the server settings under `settings`
+    # 'apps get --json' nests the server settings under 'settings'
     # alongside the app's id and name (#2759); a member who cannot read them
     # gets a null there, which is the same 'cannot see settings' case as a
     # failed call.
@@ -633,10 +617,7 @@ invited_ack = os.environ['SMOKE_INVITED_ACK']
 bases = s.get('testAccountBaseEmails') or []
 if base not in bases:
     print('base address ' + base + ' is not in testAccountBaseEmails ' + json.dumps(bases)); sys.exit(0)
-email_sign_in = s.get('emailSignInEnabled')
-if email_sign_in is None:
-    # A server that predates #2884 reports the pair this setting replaced.
-    email_sign_in = s.get('otpEnabled') is not False or s.get('magicLinkEnabled') is not False
+email_sign_in = s.get('emailSignInEnabled') is not False
 if not email_sign_in:
     print('emailSignInEnabled is false — enable email sign-in so the email button sends the code'); sys.exit(0)
 mode = s.get('mode') or '(unset)'
@@ -659,13 +640,13 @@ elif mode != 'public' and not invited_ack:
           'a pre-invited address; this check just cannot see invitations.'); sys.exit(0)
 print('')
 ") || problem="the settings preflight could not run (python3 exited non-zero)"
-            if [ -n "$problem" ]; then
-                fail "ui_signin prerequisite not met: $problem"
-                if [ -n "$settings_err" ]; then
-                    echo "[smoke-test]   The CLI said:" >&2
-                    printf '%s\n' "$settings_err" | sed 's/^/[smoke-test]     /' >&2
-                fi
-                cat >&2 <<EOF
+        if [ -n "$problem" ]; then
+            fail "ui_signin prerequisite not met: $problem"
+            if [ -n "$settings_err" ]; then
+                echo "[smoke-test]   The CLI said:" >&2
+                printf '%s\n' "$settings_err" | sed 's/^/[smoke-test]     /' >&2
+            fi
+            cat >&2 <<EOF
 [smoke-test]   Fix it via the current settings workflow, e.g. in app.toml:
 [smoke-test]     [app]
 [smoke-test]     mode = "public"
@@ -679,8 +660,7 @@ print('')
 [smoke-test]   $TEST_EMAIL (that exact address, role member) and re-run with
 [smoke-test]   PRIMITIVE_SMOKE_TEST_EMAIL_INVITED=1.
 EOF
-                ok=0
-            fi
+            ok=0
         fi
     fi
 
@@ -690,8 +670,7 @@ EOF
 # ui_signin: the idb-driven UI smoke test. Signs in end-to-end through the
 # +primitivetest OTP bypass and asserts the post-login screen renders.
 # This closes the gap the plain `launch_survive` can't reach: driving the
-# app's SwiftUI form (tap, type, submit), which needs idb. It complements
-# the Debug Inspector — idb drives the UI, the Inspector asserts state.
+# app's SwiftUI form (tap, type, submit), which needs idb.
 scenario_ui_signin() {
     local udid="$1"
     local app_path="$2"
@@ -711,15 +690,8 @@ scenario_ui_signin() {
 
     start_idb_companion "$udid" || { fail "could not start idb companion"; return 1; }
 
-    # Launch with the Debug Inspector disabled. In a Debug build it starts a
-    # Bonjour listener, which triggers the first-launch iOS Local Network
-    # permission alert on a clean simulator — a system alert that would cover
-    # the login form before the scenario can reach it. ui_signin drives the UI
-    # directly and doesn't need the inspector. `SIMCTL_CHILD_<VAR>` passes VAR
-    # into the launched app's environment; the app reads PRIMITIVE_DEBUG_INSPECTOR.
-    log "Launching $BUNDLE_ID (debug inspector disabled)..."
-    SIMCTL_CHILD_PRIMITIVE_DEBUG_INSPECTOR=0 \
-        xcrun simctl launch "$udid" "$BUNDLE_ID" >/dev/null
+    log "Launching $BUNDLE_ID..."
+    xcrun simctl launch "$udid" "$BUNDLE_ID" >/dev/null
 
     # 1. Login screen — the email field renders.
     if ! idb_wait_id "primitive.login.emailField" 30; then
@@ -739,11 +711,24 @@ scenario_ui_signin() {
     idb_cmd ui text "000000"
     idb_tap_id "primitive.login.otpVerify" || { fail "could not tap verify"; dump_ui_state "$udid" verify; return 1; }
 
-    # 3. Passkey-enrollment sheet may appear after OTP sign-in — dismiss it.
-    if idb_wait_id "primitive.passkey.notNow" 8; then
-        log "Dismissing passkey-enrollment sheet..."
-        idb_tap_id "primitive.passkey.notNow" || true
-    fi
+    # 3. A new account gets the onboarding sheet: Continue past the name step
+    # (a blank name is allowed), then Not Now on the passkey step when it
+    # shows. A returning account goes straight to the post-login screen.
+    local seen taps=0
+    while [ "$taps" -lt 10 ] \
+        && seen=$(idb_wait_any 30 "primitive.onboarding.continue" "primitive.passkey.notNow" "$SUCCESS_ID"); do
+        case "$seen" in
+            primitive.onboarding.continue)
+                log "Continuing past the onboarding name step..."
+                idb_tap_id "primitive.onboarding.continue" || true ;;
+            primitive.passkey.notNow)
+                log "Dismissing the onboarding passkey step..."
+                idb_tap_id "primitive.passkey.notNow" || true ;;
+            *) break ;;
+        esac
+        taps=$((taps + 1))
+        sleep 1
+    done
 
     # 4. Post-login screen renders.
     log "Waiting for post-login element '$SUCCESS_ID'..."
@@ -807,7 +792,7 @@ if [ -n "${PRIMITIVE_SMOKE_PREFLIGHT_ONLY:-}" ]; then
 fi
 
 log "Booting simulator..."
-UDID=$(boot_simulator)
+UDID=$(boot_simulator "$SIM_NAME" "$SIM_BASE_DEVICE" PRIMITIVE_SMOKE_SIM_BASE)
 log "Using simulator: $UDID"
 
 # Not a command substitution: `set -e` has to reach every command the build

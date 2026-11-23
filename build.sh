@@ -2,14 +2,28 @@
 # Build and run the Primitive template app as a proper macOS .app bundle
 # Gives you: correct app name in Dock, app icon, standard macOS app behavior
 # Tradeoff: no terminal log output (use Console.app or `log stream` instead)
+#
+#   ./build.sh              # build the bundle and open it
+#   ./build.sh --no-launch  # build the bundle only (for scripts and tests)
 set -e
 cd "$(dirname "$0")"
+
+LAUNCH=1
+for arg in "$@"; do
+    case "$arg" in
+        --no-launch) LAUNCH=0 ;;
+        *) echo "Unknown argument: $arg (usage: ./build.sh [--no-launch])" >&2; exit 1 ;;
+    esac
+done
 
 APP_NAME="Primitive Template"
 BUNDLE_ID="com.primitive.app-template"
 EXECUTABLE="primitive-app-template"
 ASSETS_DIR="Assets.xcassets"
 BUILD_DIR=".build/app-bundle"
+# The bundle's version, from project.yml as the Xcode builds take it.
+APP_VERSION="$(bash scripts/app-version.sh)"
+BUILD_NUMBER="$(bash scripts/app-version.sh --build)"
 
 # primitive.json is a build product resolved from the selected Primitive
 # environment (#2873), and it is copied into the bundle below — so generate it
@@ -17,11 +31,9 @@ BUILD_DIR=".build/app-bundle"
 bash scripts/resolve-primitive-config.sh
 
 # Every build path regenerates every generated class (#3078). `swift build`
-# below runs the SwiftPM plugin for the MODELS, into the plugin's own work dir —
-# it cannot refresh the committed tree mirror, and it never touches the workflow
-# factories or the database types. So the entry point runs first, here, and this
-# app build is a path where a schema change becomes a diff to commit rather than
-# something a later build discovers.
+# below compiles what is committed and runs no codegen of its own, so the entry
+# point runs first, here, and this app build is a path where a type change
+# becomes a diff to commit rather than something a later build discovers.
 bash scripts/codegen.sh
 
 echo "Building $APP_NAME..."
@@ -70,9 +82,9 @@ cat > "$CONTENTS/Info.plist" << PLIST
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>$BUILD_NUMBER</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
+    <string>$APP_VERSION</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -80,6 +92,11 @@ cat > "$CONTENTS/Info.plist" << PLIST
 </dict>
 </plist>
 PLIST
+
+if [ "$LAUNCH" = 0 ]; then
+    echo "Built $APP_BUNDLE (version $APP_VERSION, build $BUILD_NUMBER); not launching (--no-launch)."
+    exit 0
+fi
 
 echo "Launching $APP_NAME..."
 open "$APP_BUNDLE"
