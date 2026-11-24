@@ -53,7 +53,25 @@ primitive-swift-template/
 
 ### `AppState` — the app's state object
 
-`PrimitiveAppTemplateApp` creates one `AppState` as a `@StateObject` and injects it with `.environmentObject(appState)`. `initialize()` reads `primitive.json` into an `AppConfig`, builds the client (a persisted session, the passkey relying party your web origin implies, the web origin as `links.appBaseURL`), registers the generated models and starts listening for sign-in. After a sign-in, `connectClient()` connects and loads `userName`, `userEmail` and `userAvatarUrl`.
+`PrimitiveAppTemplateApp` creates one `AppState` as a `@StateObject` and injects it with `.environmentObject(appState)`. `initialize()` reads `primitive.json` into an `AppConfig`, asks `JsBaoClient.resolveBackend` which app this version of the app should use, builds the client with the answer (a persisted session, the passkey relying party your web origin implies, the web origin as `links.appBaseURL`), registers the generated models and starts listening for sign-in. After a sign-in, `connectClient()` connects and loads `userName`, `userEmail` and `userAvatarUrl`.
+
+The resolver reads the backend overrides in your version policy. An entry in `app.toml` sends this version and later ones to another app, for example an App Store review build to a review app:
+
+```toml
+[[clients.ios.backendOverrides]]
+from = "2.0"
+appId = "<review app id>"
+apiUrl = "https://api.example.com/"   # optional: left out, the build's server URL
+```
+
+The call is one line in `App/AppState.swift`, and the client is built from its answer:
+
+```swift
+backend = await JsBaoClient.resolveBackend(options: options)
+let client = JsBaoClient(options: backend?.applied(to: options) ?? options)
+```
+
+`appState.backend` says what was chosen: `appId`, `apiUrl`, `wsUrl`, `overridden`, and `source` (`.fresh`, `.stored`, or `.build` when no policy could be read). The first launch waits for one policy read, up to 10 seconds, behind "Initializing..."; later launches answer from the stored policy at once, unless an override applies to this version, which waits for a fresh read. When the read fails, the client is built from `primitive.json`, except that a copy already sent to the stored override's target stays on that target. An overridden client keeps the build's `webUrl` and app name and follows the target app's update policy. The home app's session never moves to the target: the first launch against a target starts signed out (sign in to the target app), and later launches restore the session the target already holds. Delete the `resolveBackend` line to always use `primitive.json`'s values; the app builds and its tests pass without it.
 
 It also owns the two error channels — `errorMessage` (a full-screen alert, for "the app cannot proceed") and `transientError` (a toast that dismisses itself; set it with `setTransientError(_:)`) — and the db3s the app subscribes to: `subscribe(db3:)` keeps the subscription until sign-out, which disposes it and evicts the db3 from the device.
 
@@ -77,7 +95,7 @@ The app follows its version policy, `[clients.ios]` and `[clients.macos]` in `ap
 
 The model keeps itself in step with the policy: it refetches after attaching and on each return to the foreground, and re-reads the client every few seconds while the gate shows. Neither view does any of that, so each can go: delete `Views/AppUpdateBanner.swift` and its `.safeAreaInset` line in `ContentView.swift`, or `Views/AppUpdateGate.swift` and its `.appUpdateGate` line. The app builds on both platforms with either removed, or both.
 
-The version the client reports is the bundle's `CFBundleShortVersionString`, which comes from `MARKETING_VERSION` in `project.yml` on every path: Xcode builds take it directly, `./build.sh` writes it into the bundle it makes, and `./run.sh` (a `swift run`, which has no bundle) hands it to the app as `PRIMITIVE_APP_VERSION`. A plain `swift run` without the script reports no version, so the status is `unknown` and neither view shows.
+The version the client reports is the bundle's `CFBundleShortVersionString`, which comes from `MARKETING_VERSION` in `project.yml` on every path: Xcode builds take it directly, `./build.sh` writes it into the bundle it makes, and `./run.sh` (a `swift run`, which has no bundle) hands it to the app as `PRIMITIVE_APP_VERSION`, as `./test.sh` does to the tests. A plain `swift run` without the script reports no version, so the status is `unknown` and neither view shows.
 
 To preview a state, set `PRIMITIVE_APP_VERSION` to the version you want to pretend to be: `PRIMITIVE_APP_VERSION=1.0 ./run.sh`, or in Xcode's scheme under Run → Arguments → Environment Variables. Only debug builds honour it, and a value you set wins over the one `./run.sh` supplies.
 

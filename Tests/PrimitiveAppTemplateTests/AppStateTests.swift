@@ -51,6 +51,47 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(appState.isInitialized)
         XCTAssertNil(appState.client)
         XCTAssertTrue(appState.errorMessage?.contains("scripts/resolve-primitive-config.sh") == true, appState.errorMessage ?? "nil")
+        XCTAssertFalse(appState.isInitializing)
+    }
+
+    /// `initialize()` waits for the backend resolver, so two calls can overlap
+    /// (two macOS windows each start one): they build one client.
+    func testTwoInitializeCallsAtOnceBuildOneClient() async throws {
+        let appState = AppState(auth: AuthModel(defaults: TestApp.scratchDefaults()))
+        let config = try TestApp.config()
+        let storage = TestApp.scratchStorage()
+        let first = Task { () -> JsBaoClient? in
+            await appState.initialize(config: config, storage: storage, appVersion: "1.0")
+            return appState.client
+        }
+        let second = Task { () -> JsBaoClient? in
+            await appState.initialize(config: config, storage: storage, appVersion: "1.0")
+            return appState.client
+        }
+        let firstClient = await first.value
+        let two = await second.value
+        let one = try XCTUnwrap(firstClient)
+        XCTAssertTrue(appState.isInitialized)
+        XCTAssertTrue(one === two, "the second call built another client")
+        XCTAssertTrue(appState.client === one)
+        if one !== two { await one.destroy() }
+        await TestApp.tearDown(appState)
+    }
+
+    /// A run that failed (no `primitive.json`) runs again; after a run that
+    /// succeeded, `initialize()` keeps the client it has.
+    func testInitializeRunsAgainAfterAFailureAndKeepsTheClientAfterSuccess() async throws {
+        let appState = AppState(auth: AuthModel(defaults: TestApp.scratchDefaults()))
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/primitive.json")
+        await appState.initialize(storage: .memory, configSearchPaths: [missing])
+        XCTAssertFalse(appState.isInitialized)
+
+        await appState.initialize(config: try TestApp.config(), storage: TestApp.scratchStorage())
+        XCTAssertTrue(appState.isInitialized)
+        let client = try XCTUnwrap(appState.client)
+        await appState.initialize(config: try TestApp.config(), storage: TestApp.scratchStorage())
+        XCTAssertTrue(appState.client === client)
+        await TestApp.tearDown(appState)
     }
 
     func testConnectingLoadsTheProfileAndRefreshReReadsIt() async throws {

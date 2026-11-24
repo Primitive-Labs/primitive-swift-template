@@ -9,7 +9,8 @@ private let logger = Logger(subsystem: "com.primitivelabs.PrimitiveAppTemplate",
 /// The app's state: the client, its connection, the signed-in profile, the
 /// db3s the app reads, and the two error channels.
 ///
-/// `initialize()` builds the client from `primitive.json`; `AuthGate` calls
+/// `initialize()` builds the client from `primitive.json`, or for the app a
+/// backend override names (`backend`); `AuthGate` calls
 /// `connectClient()` once a user signs in. Add your own per-account state
 /// here and clear it in `onSignedOut()`.
 @MainActor
@@ -56,7 +57,14 @@ final class AppState: ObservableObject {
     /// The update banner's and gate's state (`AppUpdateBanner`, `AppUpdateGate`).
     let appUpdate: AppUpdateModel
     private(set) var client: JsBaoClient?
+    /// The build's own configuration (`primitive.json`), also when a backend
+    /// override chose another app for the client.
     private(set) var config: AppConfig?
+
+    /// What `JsBaoClient.resolveBackend` answered at launch: the app id and
+    /// URLs the client was built with, and whether a backend override chose
+    /// them. Nil before `initialize()`, and when its call site is deleted.
+    private(set) var backend: ResolvedBackend?
 
     /// How long `connectClient()` waits for the socket before it reports
     /// "could not connect". The client keeps retrying behind it.
@@ -83,6 +91,12 @@ final class AppState: ObservableObject {
     /// is; `storage` is where the client keeps its local data. `appVersion`
     /// replaces the bundle version the client reports; by default it is
     /// `PRIMITIVE_APP_VERSION` in a debug build and nil otherwise.
+    ///
+    /// Before building the client it asks `JsBaoClient.resolveBackend`
+    /// whether a backend override sends this version to another app, and
+    /// builds the client with the answer (kept in `backend`). The first
+    /// launch waits for one policy read, up to 10 seconds; later launches
+    /// answer from the stored policy unless an override applies.
     func initialize(
         config: AppConfig? = nil,
         storage: StorageConfig = .sqlite(),
@@ -90,6 +104,34 @@ final class AppState: ObservableObject {
         appVersion: String? = AppConfig.debugAppVersion()
     ) async {
         guard client == nil else { return }
+        // One run at a time: a call made while a run is in flight (a second
+        // window) waits for it. Unstructured, so a cancelled `.task` (a
+        // closed window) does not cut the run short.
+        if let running = initialization {
+            await running.value
+            return
+        }
+        let run = Task {
+            await self.buildClient(config: config, storage: storage, configSearchPaths: configSearchPaths, appVersion: appVersion)
+        }
+        initialization = run
+        await run.value
+        initialization = nil
+    }
+
+    /// The `initialize()` run in flight, which later calls wait for.
+    private var initialization: Task<Void, Never>?
+
+    /// True while an `initialize()` run is in flight: at most the backend
+    /// resolver's 10-second wait.
+    var isInitializing: Bool { initialization != nil }
+
+    private func buildClient(
+        config: AppConfig?,
+        storage: StorageConfig,
+        configSearchPaths: [URL]?,
+        appVersion: String?
+    ) async {
         let resolved: AppConfig
         if let config {
             resolved = config
@@ -105,7 +147,10 @@ final class AppState: ObservableObject {
         }
         self.config = resolved
 
-        let client = JsBaoClient(options: Self.clientOptions(config: resolved, storage: storage, appVersion: appVersion))
+        let options = Self.clientOptions(config: resolved, storage: storage, appVersion: appVersion)
+        // Backend overrides ([[clients.<platform>.backendOverrides]] in app.toml). Delete this line to always use primitive.json's values.
+        backend = await JsBaoClient.resolveBackend(options: options)
+        let client = JsBaoClient(options: backend?.applied(to: options) ?? options)
         // The app's web origin: incoming universal links are trusted from it,
         // and the client points an emailed link at its `/oauth/callback`.
         client.links.appBaseURL = AppConfig.linksBaseURL(webUrl: resolved.webUrl)
@@ -136,7 +181,9 @@ final class AppState: ObservableObject {
             }
         }
         auth.attach(to: client)
-        appUpdate.attach(to: client, appId: resolved.appId, appName: resolved.appName)
+        // Keyed by the client's app: with an override, its policy and the
+        // dismissals made against it are the target app's.
+        appUpdate.attach(to: client, appId: client.appId, appName: resolved.appName)
         signOutSubscription = auth.$isAuthenticated
             .removeDuplicates()
             .dropFirst()

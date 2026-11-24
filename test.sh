@@ -97,4 +97,13 @@ if [ ${#OVERRIDDEN[@]} -gt 0 ]; then
     echo "[test.sh] Overridden by the environment: ${OVERRIDDEN[*]}. Unset it to use primitive.json." >&2
 fi
 
+# The app's version, as ./run.sh hands it over: `swift test` runs inside the
+# XCTest agent, whose bundle version (not the app's) the client and the backend
+# resolver would otherwise report. A value the caller already set wins.
+if [ -z "${PRIMITIVE_APP_VERSION:-}" ]; then
+    PRIMITIVE_APP_VERSION="$(bash scripts/app-version.sh)"
+fi
+export PRIMITIVE_APP_VERSION
+echo "[test.sh] App version: $PRIMITIVE_APP_VERSION" >&2
+
 exec swift test ${TEST_ARGS+"${TEST_ARGS[@]}"}

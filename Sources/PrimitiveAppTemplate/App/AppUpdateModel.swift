@@ -31,11 +31,12 @@ struct AppUpdateGateState: Sendable, Equatable {
 /// place that talks to `client.appVersion`, and it keeps itself in step with
 /// the policy, so the banner and the gate only read it and either view can be
 /// deleted:
-/// - every status notification re-reads the status and the policy;
+/// - every status notification re-reads the status and the policy; the
+///   client notifies on a changed policy entry too (a raised `latest`), so a
+///   dismissed banner comes back for a newer version;
 /// - after attaching, and on each return to the foreground, it asks the
-///   client to refetch (`refresh()`), which corrects a cached policy the
-///   server has since changed even when the status stays the same, a change
-///   the client does not announce;
+///   client to refetch (`refresh()`), so a cached policy the server has since
+///   changed is corrected at once;
 /// - while the status is `updateRequired` it re-reads the client's local
 ///   state every `gatePollInterval`, so an `updateUrl` that arrives with a
 ///   later fetch reaches the gate. It does not fetch for the gate: that would

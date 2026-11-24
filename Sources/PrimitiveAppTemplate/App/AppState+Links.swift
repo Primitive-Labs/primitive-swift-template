@@ -41,11 +41,12 @@ extension AppState {
         }
     }
 
-    /// The client, waiting briefly for `initialize()` when a link arrives at
-    /// launch.
+    /// The client, waiting for `initialize()` when a link arrives at launch:
+    /// up to `timeout` for a run to start, and for as long as a run is in
+    /// flight (the backend resolver bounds it).
     private func waitForClient(timeout: TimeInterval = 5) async -> JsBaoClient? {
         let deadline = Date().addingTimeInterval(timeout)
-        while client == nil, Date() < deadline {
+        while client == nil, Date() < deadline || isInitializing {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         return client
