@@ -337,9 +337,9 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				1FD34A1CE56790170CD3A41B /* PrimitiveAppTemplateUITests */,
 				B8AA50FF09BA6737A3F2ADF8 /* PrimitiveAppTemplate_iOS */,
 				A501025784DAB44F7567707D /* PrimitiveAppTemplate_macOS */,
-				1FD34A1CE56790170CD3A41B /* PrimitiveAppTemplateUITests */,
 			);
 		};
 /* End PBXProject section */
