@@ -31,6 +31,41 @@ final class ModelChange: @unchecked Sendable {
     }
 }
 
+/// Loads that each wait until the test finishes them, in order. Each returns
+/// its own number. Waiting ignores cancellation, as a read already running does.
+@MainActor
+final class LoadGates {
+    private(set) var started = 0
+    private var waiting: [(Int, CheckedContinuation<Int, Never>)] = []
+
+    func wait() async -> Int {
+        started += 1
+        let n = started
+        return await withCheckedContinuation { waiting.append((n, $0)) }
+    }
+
+    func finishNext() {
+        guard !waiting.isEmpty else { return }
+        let (n, continuation) = waiting.removeFirst()
+        continuation.resume(returning: n)
+    }
+
+    func finishAll() {
+        while !waiting.isEmpty { finishNext() }
+    }
+}
+
+/// How many times a background writer changed the model.
+final class FireCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    private var done = false
+    var value: Int { lock.withLock { count } }
+    var finished: Bool { lock.withLock { done } }
+    func increment() { lock.withLock { count += 1 } }
+    func finish() { lock.withLock { done = true } }
+}
+
 /// `BaoDataLoader`: its db3 triggers against the test backend, and the
 /// loader rules that need no backend.
 @MainActor
@@ -185,6 +220,143 @@ final class BaoDataLoaderTests: XCTestCase {
 
         loader.isPaused = false
         try await eventually("the first load after the pause") { count.value == 1 }
+        loader.unbind()
+        await client.destroy()
+    }
+
+    // MARK: - A busy model
+
+    /// Bind a loader whose every load takes `seconds` and returns its own
+    /// number. The sleep ignores cancellation, as a read that is already
+    /// running does.
+    private func slowCounting(
+        _ loader: BaoDataLoader<Int>,
+        client: JsBaoClient,
+        change: ModelChange,
+        seconds: Double,
+        failFirst: Bool = false
+    ) -> LoadCount {
+        let count = LoadCount()
+        loader.bind(client: client, subscribeTo: [.onModel(subscribe: change.subscribe)]) { _ in
+            count.value += 1
+            let n = count.value
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if failFirst, n == 1 { throw TimedOut(what: "the first load") }
+            return n
+        }
+        return count
+    }
+
+    func testAChangeDuringALoadLetsItLandThenReloadsOnce() async throws {
+        let client = offlineClient()
+        let change = ModelChange()
+        let loader = BaoDataLoader<Int>()
+        loader.debounceInterval = 0.01
+        let gates = LoadGates()
+        loader.bind(client: client, subscribeTo: [.onModel(subscribe: change.subscribe)]) { _ in
+            await gates.wait()
+        }
+        try await eventually("the first load starts") { gates.started == 1 }
+
+        for _ in 0..<5 {
+            change.fire()
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        try await settle()
+        XCTAssertEqual(gates.started, 1, "no second load starts while the first is running")
+
+        gates.finishNext()
+        try await eventually("the running load lands") { loader.data == 1 }
+        XCTAssertTrue(loader.initialDataLoaded)
+        try await eventually("one more load for the changes made during it") { gates.started == 2 }
+
+        gates.finishNext()
+        try await eventually("the second load lands") { loader.data == 2 }
+        XCTAssertFalse(loader.isLoading)
+        try await settle()
+        XCTAssertEqual(gates.started, 2, "exactly one more load")
+        loader.unbind()
+        gates.finishAll()
+        await client.destroy()
+    }
+
+    func testAFailedLoadStillRunsTheOneReloadItOwes() async throws {
+        let client = offlineClient()
+        let change = ModelChange()
+        let loader = BaoDataLoader<Int>()
+        loader.debounceInterval = 0.01
+        let count = slowCounting(loader, client: client, change: change, seconds: 0.2, failFirst: true)
+        try await eventually("the first load starts") { loader.isLoading }
+        change.fire()
+        change.fire()
+
+        try await eventually("the reload after the failed load") { loader.data == 2 }
+        XCTAssertNil(loader.error)
+        try await settle()
+        XCTAssertEqual(count.value, 2)
+        loader.unbind()
+        await client.destroy()
+    }
+
+    func testABusyModelShowsRowsAboutOncePerLoad() async throws {
+        let client = offlineClient()
+        let change = ModelChange()
+        let loader = BaoDataLoader<Int>()
+        loader.debounceInterval = 0.02
+        let load = 0.3
+        let count = slowCounting(loader, client: client, change: change, seconds: load)
+
+        // The model changes every 50ms for 2.5s, several changes per load, from
+        // a thread of its own as a sync or an import writing rows does.
+        let fires = FireCount()
+        let writer = Thread {
+            let end = Date().addingTimeInterval(2.5)
+            while Date() < end {
+                change.fire()
+                fires.increment()
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            fires.finish()
+        }
+        let started = Date()
+        writer.start()
+        var firstLanded: TimeInterval?
+        var seen: [Int] = []
+        while !fires.finished {
+            try await Task.sleep(nanoseconds: 5_000_000)
+            if let data = loader.data, seen.last != data {
+                seen.append(data)
+                if firstLanded == nil { firstLanded = Date().timeIntervalSince(started) }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(fires.value, 15, "the model kept changing")
+        let landed = try XCTUnwrap(firstLanded, "rows land while the changes continue")
+        XCTAssertLessThan(landed, load * 4, "the first rows land about one load after it starts")
+        XCTAssertGreaterThanOrEqual(seen.count, 4, "rows refresh about once per load: \(seen)")
+
+        try await eventually("the loads stop once the changes do") {
+            !loader.isLoading && loader.data == count.value
+        }
+        let after = count.value
+        try await settle()
+        XCTAssertEqual(count.value, after)
+        loader.unbind()
+        await client.destroy()
+    }
+
+    func testReadyGoingFalseDiscardsTheLoadInFlight() async throws {
+        let client = offlineClient()
+        let change = ModelChange()
+        let loader = BaoDataLoader<Int>()
+        _ = slowCounting(loader, client: client, change: change, seconds: 0.2)
+        try await eventually("loading") { loader.isLoading }
+
+        loader.ready = false
+        XCTAssertFalse(loader.isLoading)
+        try await settle()
+        XCTAssertNil(loader.data, "the load in flight lands nothing")
+        XCTAssertFalse(loader.initialDataLoaded)
+        XCTAssertNil(loader.error)
         loader.unbind()
         await client.destroy()
     }

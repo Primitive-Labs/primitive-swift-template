@@ -259,6 +259,18 @@ final class BaoDataLoader<Data>: ObservableObject {
     private var reloadTask: Task<Void, Never>?
     private var loadGeneration: Int = 0
 
+    /// The generation of the load running now, or `nil`. A change that
+    /// arrives while it reads does not drop it (on a model that changes faster
+    /// than one load takes, nothing would ever land); it asks for one more
+    /// load after it instead.
+    private var inFlightGeneration: Int?
+
+    /// A reload was asked for while a load ran. That load's end runs it, once,
+    /// however many arrived.
+    private var reloadAfterInFlight = false
+
+    private var loadInFlight: Bool { inFlightGeneration == loadGeneration }
+
     /// A reload was turned away because the loader was paused. Ending the
     /// pause runs it, once, however many arrived.
     private var reloadPendingWhilePaused = false
@@ -338,6 +350,7 @@ final class BaoDataLoader<Data>: ObservableObject {
         reloadTask?.cancel()
         reloadTask = nil
         loadGeneration &+= 1
+        reloadAfterInFlight = false
         reloadPendingWhilePaused = false
         client = nil
         loadClosure = nil
@@ -380,6 +393,7 @@ final class BaoDataLoader<Data>: ObservableObject {
         // Bump the generation so any in-flight load drops its result on the
         // floor instead of resurrecting the cleared state.
         loadGeneration &+= 1
+        reloadAfterInFlight = false
         reloadTask?.cancel()
         reloadTask = nil
         data = nil
@@ -410,17 +424,21 @@ final class BaoDataLoader<Data>: ObservableObject {
             reloadPendingWhilePaused = true
             return
         }
-        reloadTask?.cancel()
-        // Retire the load in flight now rather than when the reload starts: a
-        // reload has been decided on, so a load that resolves during the
-        // debounce window must not publish its (usually empty) result and mark
-        // the loader loaded.
-        loadGeneration &+= 1
+        if loadInFlight {
+            // The load running now lands, and one more runs when it ends: it
+            // may have read before this change.
+            reloadAfterInFlight = true
+            return
+        }
         // The debounce exists to coalesce bursts of *reactive* reloads (model
         // events). The FIRST load shouldn't pay it: delaying it 50ms is what
         // makes a `.loading` ProgressView flash before instantly-available
         // local data lands. Run load #0 immediately; debounce the rest.
-        let delay = (initialDataLoaded || reactive) ? debounceInterval : 0
+        startReload(after: (initialDataLoaded || reactive) ? debounceInterval : 0)
+    }
+
+    private func startReload(after delay: TimeInterval) {
+        reloadTask?.cancel()
         reloadTask = Task { @MainActor [weak self] in
             if delay > 0 {
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -441,6 +459,9 @@ final class BaoDataLoader<Data>: ObservableObject {
 
         loadGeneration &+= 1
         let generation = loadGeneration
+        inFlightGeneration = generation
+        // This load reads after every change asked for so far.
+        reloadAfterInFlight = false
         isLoading = true
         // Start the anti-flash timer only for the first load. If it completes
         // before `skeletonDelay`, `disarmSkeletonTimer()` below cancels the
@@ -449,8 +470,9 @@ final class BaoDataLoader<Data>: ObservableObject {
 
         do {
             let result = try await load(client)
-            // If `unbind` (or another load) ran while we were awaiting, drop
-            // this result on the floor — it's stale.
+            // If `unbind`, `clear`, `ready` going false or a `reloadNow` ran
+            // while we were awaiting, drop this result on the floor — it's
+            // stale.
             guard generation == loadGeneration else { return }
             data = result
             error = nil
@@ -474,6 +496,13 @@ final class BaoDataLoader<Data>: ObservableObject {
         }
 
         isLoading = false
+        inFlightGeneration = nil
+        if reloadAfterInFlight {
+            // Every change that arrived while this load ran is coalesced into
+            // one more load, which starts now: the load itself was the wait.
+            reloadAfterInFlight = false
+            startReload(after: 0)
+        }
     }
 
     // MARK: - Ready transitions
@@ -485,6 +514,10 @@ final class BaoDataLoader<Data>: ObservableObject {
             initialDataLoaded = false
             reloadTask?.cancel()
             reloadTask = nil
+            // The load in flight read for a ready loader: it lands nothing.
+            loadGeneration &+= 1
+            reloadAfterInFlight = false
+            isLoading = false
             // The skeleton timer runs independently of `reloadTask`, so cancel
             // it too and clear `skeletonDelayElapsed`. Otherwise a timer still
             // armed from the interrupted load could fire against the previous
@@ -561,10 +594,9 @@ final class BaoDataLoader<Data>: ObservableObject {
         // That is precisely the event worth keeping: the initial sync of a
         // db3 opened with an empty local replica lands while the first
         // load is still reading, so gating it left the view on the empty
-        // result with nothing left to move it. The extra fetch is cheap, the
-        // debounce coalesces bursts of them, and the generation counter in
-        // `performLoad` makes sure the load that started last is the one whose
-        // result lands.
+        // result with nothing left to move it. The extra fetch is cheap: the
+        // debounce coalesces bursts of them, and a change that arrives while a
+        // load runs lets that load land and asks for one more after it.
         let scheduleReloadFromEvent: @Sendable () -> Void = { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.ready else { return }
