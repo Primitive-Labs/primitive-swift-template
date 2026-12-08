@@ -306,15 +306,31 @@ done
 # here rather than globbing every environment is what keeps an ordinary build —
 # including Xcode's Run button, which now runs this script — from failing on an
 # environment it was never asked about.
+#
+# `codegenEnvironment` in primitive/config.json names that tree outright
+# (#6769), whatever environment this build targets: `codegen-env.sh` then
+# prints the marker `codegen-environment` on its second line, and the CLI is
+# run with `--env <tree>` so it reads the same tree. The committed input list
+# below then names the same files in every build configuration. A
+# `codegenEnvironment` naming no committed environment fails here, before any
+# CLI call and before the stamp.
 RESOLVED_ENV=""
+CODEGEN_PINNED=false
 if [ -n "$PROJECT_ROOT" ]; then
-    SELECTION="$(bash scripts/codegen-env.sh \
+    if ! SELECTION="$(bash scripts/codegen-env.sh \
         "$PROJECT_ROOT/primitive/config.json" \
-        "$PROJECT_ROOT/.primitive/local.json")"
+        "$PROJECT_ROOT/.primitive/local.json")"; then
+        echo "Error: codegen stopped: fix \"codegenEnvironment\" in $PROJECT_ROOT/primitive/config.json (above)." >&2
+        exit 1
+    fi
     RESOLVED_ENV="$(printf '%s\n' "$SELECTION" | sed -n '1p')"
+    if [ "$(printf '%s\n' "$SELECTION" | sed -n '2p')" = "codegen-environment" ]; then
+        CODEGEN_PINNED=true
+    fi
 fi
 
-# The SELECTED environment's synced TOMLs of one kind.
+# The codegen tree's synced TOMLs of one kind: the `codegenEnvironment` tree,
+# else the SELECTED environment's.
 #
 # The fallback is deliberate: when no single environment resolves at all —
 # several defined, none selected — the guard widens back to every environment,
@@ -354,7 +370,13 @@ if has_synced functions || has_synced schemas; then
 
     echo "Running primitive functions codegen..." >&2
     mkdir -p "$FUNCTIONS_GEN_DIR"
-    run_cli functions codegen --lang swift -o "$FUNCTIONS_GEN_DIR"
+    if [ "$CODEGEN_PINNED" = true ]; then
+        # `--env` exists in every CLI version, so an older installed CLI reads
+        # the same tree as this script.
+        run_cli --env "$RESOLVED_ENV" functions codegen --lang swift -o "$FUNCTIONS_GEN_DIR"
+    else
+        run_cli functions codegen --lang swift -o "$FUNCTIONS_GEN_DIR"
+    fi
 fi
 
 # ────────────────────────────────────────────────────────────────────────────

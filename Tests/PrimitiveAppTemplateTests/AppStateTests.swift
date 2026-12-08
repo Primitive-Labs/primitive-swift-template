@@ -146,7 +146,7 @@ final class AppStateTests: XCTestCase {
     func testSignOutDisposesTrackedDb3sEvictsThemAndClearsTheAccount() async throws {
         let app = try await TestApp.signedIn()
         let client = try XCTUnwrap(app.client)
-        let info = try await client.db3.create(title: "Template sign-out")
+        let info = try await TestDb3.create(in: app, title: "Template sign-out")
         let subscription = try app.subscribe(db3: info.id)
         try await subscription.ready()
         XCTAssertEqual(app.trackedDb3Ids, [info.id])

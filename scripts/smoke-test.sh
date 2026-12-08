@@ -470,8 +470,9 @@ preflight_ui_signin() {
 [smoke-test]          testAccountBaseEmails = ["you@example.com"]
 [smoke-test]        then apply it:  primitive config push --only app
 [smoke-test]     2. export PRIMITIVE_SMOKE_TEST_EMAIL="you+primitivetest-smoke@example.com"
-[smoke-test]   See the DevTools agent guide (idb section) and the Authentication guide's
-[smoke-test]   "Test User Sign-In" section for the full contract.
+[smoke-test]   The idb setup is in this project's AGENTS.md ("Drive the UI with idb").
+[smoke-test]   The full contract is the "Test User Sign-In" section of:
+[smoke-test]     primitive guides get authentication --language swift
 EOF
         ok=0
     fi

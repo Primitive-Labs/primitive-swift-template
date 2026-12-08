@@ -88,7 +88,7 @@ final class BaoDataLoaderTests: XCTestCase {
     func testADb3BecomingReadyAndBeingEvictedEachReloadOnce() async throws {
         let app = try await TestApp.signedIn()
         let client = try XCTUnwrap(app.client)
-        let info = try await client.db3.create(title: "Loader")
+        let info = try await TestDb3.create(in: app, title: "Loader")
 
         let loader = BaoDataLoader<Int>()
         let count = counting(loader, client: client)
@@ -306,12 +306,13 @@ final class BaoDataLoaderTests: XCTestCase {
         let load = 0.3
         let count = slowCounting(loader, client: client, change: change, seconds: load)
 
-        // The model changes every 50ms for 2.5s, several changes per load, from
-        // a thread of its own as a sync or an import writing rows does.
+        // The model changes 50 times, 50ms apart (at least 2.5s), several
+        // changes per load, from a thread of its own as a sync or an import
+        // writing rows does. A fixed count, not a deadline: on a loaded machine
+        // the sleeps overshoot, and a deadline would cut the changes short.
         let fires = FireCount()
         let writer = Thread {
-            let end = Date().addingTimeInterval(2.5)
-            while Date() < end {
+            for _ in 0..<50 {
                 change.fire()
                 fires.increment()
                 Thread.sleep(forTimeInterval: 0.05)
@@ -334,14 +335,53 @@ final class BaoDataLoaderTests: XCTestCase {
         XCTAssertLessThan(landed, load * 4, "the first rows land about one load after it starts")
         XCTAssertGreaterThanOrEqual(seen.count, 4, "rows refresh about once per load: \(seen)")
 
-        try await eventually("the loads stop once the changes do") {
-            !loader.isLoading && loader.data == count.value
-        }
+        // The writer's last change can still be on its way (a main-actor hop,
+        // then the debounce), so the loader may look idle just before that
+        // change's load starts. Read the count only once a window longer than
+        // one load has passed with no load running and none starting.
+        let atStop = count.value
+        try await waitUntilQuiet(loader, count: count, for: load + 0.2)
         let after = count.value
+        XCTAssertEqual(loader.data, after, "the last load's rows are shown")
+        XCTAssertLessThanOrEqual(
+            after - atStop, 2,
+            "once the changes stop, only a load for a change still on its way and the one rerun it owes start"
+        )
         try await settle()
-        XCTAssertEqual(count.value, after)
+        XCTAssertEqual(count.value, after, "no load starts once the loader is quiet")
         loader.unbind()
         await client.destroy()
+    }
+
+    /// Wait until `loader` has run no load, and started none, for `window`
+    /// seconds on end. A load that runs or starts restarts the window.
+    ///
+    /// The window starts at the first poll that sees the loader idle, never
+    /// while it loads: a poll delayed past `window` while a load runs would
+    /// otherwise count that load's time as quiet and return the moment it ends.
+    private func waitUntilQuiet(
+        _ loader: BaoDataLoader<Int>,
+        count: LoadCount,
+        for window: TimeInterval,
+        timeout: TimeInterval = 15
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        var seen = count.value
+        var quietSince: Date?
+        while true {
+            if loader.isLoading {
+                quietSince = nil
+            } else if quietSince == nil || count.value != seen {
+                seen = count.value
+                quietSince = Date()
+            } else if let since = quietSince, Date().timeIntervalSince(since) >= window {
+                return
+            }
+            guard Date() < deadline else {
+                throw TimedOut(what: "the loader to stay quiet for \(window)s")
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
     }
 
     func testReadyGoingFalseDiscardsTheLoadInFlight() async throws {

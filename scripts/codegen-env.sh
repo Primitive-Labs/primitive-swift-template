@@ -1,9 +1,22 @@
 #!/bin/bash
-# Which Primitive environment a codegen run belongs to.
+# Which Primitive environment tree a codegen run reads.
 #
-# Prints the environment name on stdout, and nothing at all when no single
-# environment can be resolved. Always exits 0: "cannot tell" is an answer the
-# caller acts on, not a failure.
+# Prints the tree on stdout, and nothing at all when no single environment can
+# be resolved: "cannot tell" is an answer the caller acts on, not a failure.
+#
+# `"codegenEnvironment": "<env>"` in primitive/config.json comes first (#6769):
+# it names the tree client codegen reads whatever environment the build
+# targets, so an app with several trees (alpha, and prod as a release copy of
+# it) generates the same files — and the same committed file lists — in every
+# build configuration. When it chose the tree the script prints a second line,
+# the marker `codegen-environment`, and the caller passes `--env <tree>` to the
+# CLI so the CLI reads that tree too. `.primitive/local.json` is not read then.
+# A `codegenEnvironment` that is not a string naming a committed environment is
+# the one failure: an error on stderr, naming the key, and a non-zero exit. The
+# web template's `scripts/codegen.mjs` honours the same key, through the CLI's
+# own resolver (`resolveCodegenTree`), which a parity test pins this port to.
+#
+# Without the key, the rest of this comment applies and the script exits 0.
 #
 # WHY this exists (#3078). `scripts/codegen.sh` guards its CLI-driven codegen
 # on whether this app has that artifact class synced. The guard used to glob
@@ -78,6 +91,29 @@ if not isinstance(environments, dict):
 environments = {
     name: entry for name, entry in environments.items() if isinstance(entry, dict)
 }
+
+# The codegen tree the project names (#6769), before any selection: the
+# environment the build targets does not change which tree codegen reads. An
+# empty value reads as unset, as it does in the CLI's resolver.
+if "codegenEnvironment" in config and config["codegenEnvironment"] != "":
+    pinned = config["codegenEnvironment"]
+    committed = ", ".join(environments) or "(none)"
+    if not isinstance(pinned, str):
+        sys.exit(
+            '"codegenEnvironment" in primitive/config.json (%s) must be a string naming a '
+            "committed environment. Committed environments: %s"
+            % (os.environ["PRIMITIVE_CONFIG_PATH"], committed)
+        )
+    if pinned not in environments:
+        sys.exit(
+            '"codegenEnvironment" in primitive/config.json (%s) is "%s", which is not a '
+            "committed environment. It names the environment tree client codegen reads, "
+            "so it must be one of the environments in primitive/config.json: %s"
+            % (os.environ["PRIMITIVE_CONFIG_PATH"], pinned, committed)
+        )
+    print(pinned)
+    print("codegen-environment")
+    sys.exit(0)
 
 env_var = os.environ.get("PRIMITIVE_ENV_VAR") or ""
 local = load(os.environ.get("PRIMITIVE_LOCAL_PATH") or "") or {}

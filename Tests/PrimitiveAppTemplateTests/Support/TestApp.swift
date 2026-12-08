@@ -50,9 +50,7 @@ enum TestApp {
 
     /// A SQLite file of its own under the temporary directory.
     static func scratchStorage() -> StorageConfig {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("template-tests", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return .sqlite(directory: directory.appendingPathComponent("\(UUID().uuidString).sqlite").path)
+        TestStorage.scratch()
     }
 
     /// A `UserDefaults` of its own, so per-device facts never leak between tests.

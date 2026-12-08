@@ -55,18 +55,30 @@ enum TestBootstrapError: Error, CustomStringConvertible {
     }
 }
 
+/// Where a test client keeps its local data.
+enum TestStorage {
+    /// A SQLite file of its own under the temporary directory, so a test's
+    /// client can open a db3 (a db3 opens only on disk) and no two clients
+    /// share local state.
+    static func scratch() -> StorageConfig {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("template-tests", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return .sqlite(directory: directory.appendingPathComponent("\(UUID().uuidString).sqlite").path)
+    }
+}
+
 /// A client signed in as the test account through the OTP bypass.
 enum TestBootstrap {
     static let timeout: TimeInterval = 15
 
-    /// Build an in-memory client, sign it in with the fixed code, connect it.
+    /// Build a client on `storage`, sign it in with the fixed code, connect it.
     ///
     /// The order matters: the client is built without auto-connecting, its
     /// storage is allowed to settle (so a restored session cannot overwrite
     /// the new token), any local state is purged, the code is verified, the
     /// user-scoped storage is rebound to the signed-in user, and only then
     /// does the socket connect.
-    static func client(_ env: TestEnvironment) async throws -> JsBaoClient {
+    static func client(_ env: TestEnvironment, storage: StorageConfig) async throws -> JsBaoClient {
         let client = JsBaoClient(options: JsBaoClientOptions(
             apiUrl: env.apiUrl,
             wsUrl: env.wsUrl,
@@ -74,7 +86,7 @@ enum TestBootstrap {
             offline: false,
             globalAdminAppId: "global-admin-app",
             logLevel: .warn,
-            storageConfig: .memory,
+            storageConfig: storage,
             autoNetwork: false
         ))
         guard await client.waitForStorageReady(timeout: timeout) else {
