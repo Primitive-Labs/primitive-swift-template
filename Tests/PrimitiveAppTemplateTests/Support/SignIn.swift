@@ -11,8 +11,12 @@ import JsBaoClient
 /// address and the likely cause.
 enum TestSignIn {
     /// A connected client signed in as the test account.
-    static func client() async throws -> JsBaoClient {
-        try await TestBootstrap.client(TestEnvironment.fromEnvironment())
+    ///
+    /// It keeps its data in a SQLite file of its own under the temporary
+    /// directory, so it can subscribe to and read a db3. Pass `.memory` for a
+    /// client that never touches the disk; it cannot open a db3.
+    static func client(storage: StorageConfig = TestStorage.scratch()) async throws -> JsBaoClient {
+        try await TestBootstrap.client(TestEnvironment.fromEnvironment(), storage: storage)
     }
 
     /// Disconnects the client and drops its local state.

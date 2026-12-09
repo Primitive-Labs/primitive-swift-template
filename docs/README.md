@@ -152,6 +152,8 @@ Your data lives in db3s, and a db3 type declares its models. To add one:
 
 The emitted files are **committed** — generated code is code, so a type change that changes the emission shows up as a diff you commit with the change. Every scripted build path and every Xcode build regenerates them first; a bare `swift build` compiles what is committed.
 
+`scripts/codegen.sh` generates the server-function invokers from the tree of the environment the build targets. When your environment trees are copies of one another (`primitive/prod/` released from `primitive/alpha/`), set `"codegenEnvironment": "alpha"` in `primitive/config.json`: codegen then reads `primitive/alpha/` in every configuration and runs `primitive --env alpha functions codegen`, so an archive for prod leaves `scripts/codegen-inputs.xcfilelist` and the generated files unchanged. The paths in `bao-codegen.json` must name that tree too; `scripts/generate-models.sh` stops on one under another environment's tree.
+
 One thing the pre-build phase cannot do for you: a new model is a new *file*, and the Xcode project lists its sources explicitly, so `.xcodeproj` has to be regenerated before Xcode will compile it. `./run-ios.sh` does that for you (codegen, then `xcodegen`); building straight from Xcode after adding a model fails the build naming the file, rather than compiling an app quietly missing the type — run `bash scripts/regenerate-project.sh` and build again. Editing an EXISTING model needs none of this.
 
 For the type file's syntax, queries, writes and reactivity, fetch the guide: `primitive guides get databases --language swift`.
@@ -213,7 +215,15 @@ export PRIMITIVE_TEST_EMAIL="you+primitivetest-ios@yourdomain.com"
 ./test.sh
 ```
 
-Each test gets a signed-in client from `TestSignIn.client()` and releases it with `TestSignIn.tearDown(_:)`; `ExampleTests.swift` is the one to copy.
+Each test gets a signed-in client from `TestSignIn.client()` and releases it with `TestSignIn.tearDown(_:)`; `ExampleTests.swift` is the one to copy. The client keeps its data in a SQLite file of its own under the temporary directory, so it can subscribe to and read your app's databases; `SyncedDb3Tests.swift` shows a test client reading a database the app created:
+
+```swift
+let reader = try await TestSignIn.client()
+try await reader.db3.subscribe(db3Id).ready()
+let notes = try reader.db3.records(db3Id).query("Note")
+```
+
+`TestSignIn.client(storage: .memory)` gives a client that writes nothing to disk, for a test that never opens a database.
 
 `./test.sh --primitive-env <name>` runs against another environment, and any other argument goes to `swift test`, so `./test.sh --filter ExampleTests` runs one test class.
 
@@ -248,6 +258,7 @@ The test account signs in with the fixed code `000000`, which the server accepts
 
 - If step 2 is missing, sign-in fails with `OTP sign-in failed for <address>` and an underlying `INVITATION_REQUIRED`. Invite that exact address, or make the app public.
 - `./test.sh` stops before building when `PRIMITIVE_TEST_EMAIL` is unset. Export it in your shell profile or CI environment.
+- If your app keeps untyped databases to admins (`untypedDb3Create = "admins"` in `app.toml`, which `primitive init` sets when the app has a web client), the tests that create a db3 are skipped, because the test account is a member. To run them, set `PRIMITIVE_TEST_DB3_TYPE` to a db3 type of your app that members may create.
 
 ### UI tests
 
