@@ -11,6 +11,9 @@
 #
 # `webUrl` is written only when the selected environment has one — it is the
 # app's web counterpart, and the emailed sign-in link points at it (#2982).
+# `"performanceReporting": true` is written only when the project config's
+# top-level answer is `true` (#7028); the client then reports its request
+# timings. A non-boolean answer fails the build, as the CLI refuses it.
 #
 # The loader derives the WebSocket URL from serverUrl by scheme swap and
 # ignores keys it doesn't know, so the `_generated` marker is harmless.
@@ -346,6 +349,17 @@ if version != CONFIG_VERSION:
         "Upgrade the Primitive CLI and this template together.",
     )
 
+# The project's answer to `primitive init`'s performance question (#7028): one
+# per project, at the top level, never per environment and never from
+# .primitive/local.json. The port of the CLI core's check.
+performance_reporting = config.get("performanceReporting")
+if "performanceReporting" in config and not isinstance(performance_reporting, bool):
+    fail(
+        "malformed-config",
+        '"performanceReporting" in primitive/config.json (%s) must be true or false if set.' % config_path,
+    )
+performance_reporting = performance_reporting is True
+
 environments = config.get("environments")
 if not isinstance(environments, dict):
     fail("malformed-config", '%s is missing required "environments" object.' % config_path)
@@ -579,6 +593,8 @@ if app_name:
     document["appName"] = app_name
 if web_url:
     document["webUrl"] = web_url
+if performance_reporting:
+    document["performanceReporting"] = True
 
 with open(output_path, "w") as handle:
     json.dump(document, handle, indent=2)
@@ -595,6 +611,7 @@ report = [
     "[primitive-config]   appId:   %s" % app_id,
     "[primitive-config]   appName: %s" % (app_name or "(unset)"),
     "[primitive-config]   webUrl:  %s" % (web_url or "(unset)"),
+    "[primitive-config]   performanceReporting: %s" % ("true" if performance_reporting else "false"),
 ]
 if web_url is None and isinstance(web_url_raw, str) and js_trim(web_url_raw):
     # Said out loud: a dropped value looks exactly like an unset one in the

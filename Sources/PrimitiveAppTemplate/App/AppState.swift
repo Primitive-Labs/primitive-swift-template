@@ -220,7 +220,8 @@ final class AppState: ObservableObject {
                 oauthRedirectUri: config.oauthRedirectUri
             ),
             autoNetwork: false,
-            appVersion: appVersion
+            appVersion: appVersion,
+            performanceReporting: config.performanceReporting ? .on : .off
         )
     }
 

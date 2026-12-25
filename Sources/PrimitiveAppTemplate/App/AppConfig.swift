@@ -32,19 +32,26 @@ struct AppConfig: Equatable, Sendable {
     /// default, leaves the choice to the client. Forwarded unchanged as the
     /// client's `options.auth.oauthRedirectUri`.
     var oauthRedirectUri: String?
+    /// Whether the client reports its request timings to the app's
+    /// performance records: the project's `performanceReporting` answer in
+    /// `primitive/config.json`, which `resolve-primitive-config.sh` copies into
+    /// `primitive.json` when it is true. Off when absent.
+    var performanceReporting: Bool
 
     init(
         appId: String,
         appName: String,
         serverUrl: String = "https://primitiveapi.com",
         webUrl: String? = nil,
-        oauthRedirectUri: String? = nil
+        oauthRedirectUri: String? = nil,
+        performanceReporting: Bool = false
     ) {
         self.appId = appId
         self.appName = appName
         self.serverUrl = serverUrl
         self.webUrl = webUrl
         self.oauthRedirectUri = oauthRedirectUri
+        self.performanceReporting = performanceReporting
     }
 
     /// The WebSocket URL derived from the server URL.
@@ -86,7 +93,8 @@ struct AppConfig: Equatable, Sendable {
             serverUrl: json["serverUrl"] as? String ?? "https://primitiveapi.com",
             // A non-string value is absent, not something to make a URL of.
             webUrl: json["webUrl"] as? String,
-            oauthRedirectUri: oauthRedirectUri(infoDictionary: infoDictionary)
+            oauthRedirectUri: oauthRedirectUri(infoDictionary: infoDictionary),
+            performanceReporting: json["performanceReporting"] as? Bool ?? false
         ))
     }
 
