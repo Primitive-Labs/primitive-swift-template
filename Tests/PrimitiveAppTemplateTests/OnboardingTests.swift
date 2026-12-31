@@ -76,7 +76,7 @@ final class OnboardingTests: XCTestCase {
     // MARK: - The passkey step, with the registration injected
 
     private func passkeyFlow(_ register: @escaping @MainActor (String?) async throws -> Void) -> (OnboardingFlow, AuthModel) {
-        let auth = AuthModel(defaults: TestApp.scratchDefaults())
+        let auth = TestApp.auth()
         auth.passkeyRegistration = register
         let flow = OnboardingFlow(
             steps: [.passkey],

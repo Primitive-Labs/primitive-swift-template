@@ -174,6 +174,19 @@ struct LoginView: View {
     ///   another device.
     private var initialLoginView: some View {
         VStack(spacing: 16) {
+            if auth.providersUnavailable {
+                VStack(spacing: 4) {
+                    Text("Couldn't load every way to sign in.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Try again") {
+                        Task { await auth.loadProviders() }
+                    }
+                    .font(.caption)
+                    .accessibilityIdentifier("primitive.login.retryProviders")
+                }
+            }
+
             if leadWithPasskey {
                 Button {
                     Task { await auth.signInWithPasskey() }

@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0050460DE67C41317B17B805 /* AppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170A6A5E4718819791964BE1 /* AppConfig.swift */; };
+		0393EC554543ACB774E47CC2 /* LaunchScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91DEC08DD6F1BC7EC6CDBC46 /* LaunchScreen.swift */; };
 		072A8ECB0A0620CF6CC7E19F /* TemplateFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C9405D03FBF060712344B16 /* TemplateFlowUITests.swift */; };
 		09CD1529B6A070843F966C7E /* EditProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E6670A9BDFC226279D701BD /* EditProfileView.swift */; };
 		0ABB1BFC107345B9500CB2AC /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48300D97F9CA1B5996C4A14D /* OnboardingView.swift */; };
@@ -16,16 +17,21 @@
 		14FE5CCA60D6B109F731A847 /* ProfileSaving.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B6BC3D6834FADF94F4B8E7C /* ProfileSaving.swift */; };
 		151321771B484EDC6E5B4D4A /* AuthGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 860CFCA19510EA0B2F96D1D5 /* AuthGate.swift */; };
 		1521DD7DD5C40368D75CAEF8 /* GeneratedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64602A5999FED452D08D1C8C /* GeneratedModels.swift */; };
+		2204DBD87198BE436410D46B /* DeviceUnlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F8C5CFE77DCFE193A9AD1BE /* DeviceUnlockView.swift */; };
+		236DD6DCB5011ABE77A0F5AE /* DeviceUnlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F8C5CFE77DCFE193A9AD1BE /* DeviceUnlockView.swift */; };
 		2F18AA9EE6CFEFA5C13DAF10 /* ProfileSaving.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B6BC3D6834FADF94F4B8E7C /* ProfileSaving.swift */; };
 		31DFAD4A644481A137AAF319 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48300D97F9CA1B5996C4A14D /* OnboardingView.swift */; };
 		331878111FF701AEEFB9FCD7 /* TransientErrorToast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C31B7DDF07F0DE1943537DC /* TransientErrorToast.swift */; };
 		3938F900054C165D76CE4EC3 /* AppUpdateModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D620D72A4F37D33F32BF8BDF /* AppUpdateModel.swift */; };
+		39F288B5E9B6572BCC76FA79 /* DeviceUnlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF3DCA988ED1A933E8850940 /* DeviceUnlock.swift */; };
 		3DAAD14B25D20A73792BBD26 /* TransientErrorToast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C31B7DDF07F0DE1943537DC /* TransientErrorToast.swift */; };
 		3F6AF68AC0ACF3D4633DCF8A /* AppUpdateGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C4679E86FED12B9EC257609 /* AppUpdateGate.swift */; };
 		44DECCC76F5FDCC3EFE0CD8F /* ReadyGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B750F432A9C0433A9A47AF7 /* ReadyGate.swift */; };
 		44FEDD5CDAD051B03ADDA112 /* GeneratedModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64602A5999FED452D08D1C8C /* GeneratedModels.swift */; };
+		4835BA1C6C080697CCF00A33 /* SignOutCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F65C738B16C1633DCCDCCC1 /* SignOutCheck.swift */; };
 		49A036A9D16D51F2FFB483E3 /* AppUpdateGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C4679E86FED12B9EC257609 /* AppUpdateGate.swift */; };
 		5BBFD2F3B03E444C700F5816 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EABD866E9AC51742D968074F /* LoginView.swift */; };
+		6065E885499C89385C34593E /* OfflineLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5699F31D3EC188F4D7F4891 /* OfflineLaunch.swift */; };
 		6A03FF58E558F752474F6C0A /* EditProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E6670A9BDFC226279D701BD /* EditProfileView.swift */; };
 		6FFD71C84DA4E6D28B52B3F1 /* BaoDataLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 485130EEA843002A5A5DB5A5 /* BaoDataLoader.swift */; };
 		70AD3BB4CD93516FE60EEF66 /* AppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170A6A5E4718819791964BE1 /* AppConfig.swift */; };
@@ -33,6 +39,9 @@
 		859F928D9C640044F88DA2C6 /* AppState+Links.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBF6960B8EADAA94558B2AEA /* AppState+Links.swift */; };
 		88D6A9E3586112F66CA59B20 /* BaoDataLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 485130EEA843002A5A5DB5A5 /* BaoDataLoader.swift */; };
 		8A6C9BCE892E230AA377850F /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53A537649A2A0EBDECE7A3E3 /* ProfileView.swift */; };
+		8B6DBB58E6F0AAB8FD70175D /* OfflineLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5699F31D3EC188F4D7F4891 /* OfflineLaunch.swift */; };
+		8DB5B5396BF99710B220E579 /* LaunchScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91DEC08DD6F1BC7EC6CDBC46 /* LaunchScreen.swift */; };
+		93485E66E7FDA24DC68FA696 /* SignOutCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F65C738B16C1633DCCDCCC1 /* SignOutCheck.swift */; };
 		9C6977DEE3622DBE70953050 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32E6CB5948329766B66CE0C2 /* AppState.swift */; };
 		9EB87E8D302E544E4F7A9EEF /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 135CFAE383816AA82D2E7ABC /* ContentView.swift */; };
 		A481F4F5212EC808D84D4046 /* AppUpdateModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D620D72A4F37D33F32BF8BDF /* AppUpdateModel.swift */; };
@@ -48,6 +57,7 @@
 		BD39685EC6EE7F312B967D0A /* AuthGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 860CFCA19510EA0B2F96D1D5 /* AuthGate.swift */; };
 		C14491827AF4DD4302AF6321 /* JsBaoClientUI in Frameworks */ = {isa = PBXBuildFile; productRef = D43A827B9229E6621C15954D /* JsBaoClientUI */; };
 		C63C385E906930E81BC9993D /* primitive.json in Resources */ = {isa = PBXBuildFile; fileRef = 22D4EDF4ABD3438AF6ED5C83 /* primitive.json */; };
+		C7914F470A999F6D55D7F246 /* DeviceUnlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF3DCA988ED1A933E8850940 /* DeviceUnlock.swift */; };
 		C7E50EEF4D1DDD6AE3A6BFB0 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EABD866E9AC51742D968074F /* LoginView.swift */; };
 		DB584A6C891EA9C928A9DFC5 /* PrimitiveAppTemplateApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19C365250FD7348EB25D348 /* PrimitiveAppTemplateApp.swift */; };
 		E4D09BDA1A56BEC49AED16B8 /* JsBaoClient in Frameworks */ = {isa = PBXBuildFile; productRef = E04E112D3C75606E8BF5EAF1 /* JsBaoClient */; };
@@ -78,6 +88,8 @@
 		48300D97F9CA1B5996C4A14D /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		485130EEA843002A5A5DB5A5 /* BaoDataLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BaoDataLoader.swift; sourceTree = "<group>"; };
 		53A537649A2A0EBDECE7A3E3 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
+		5F65C738B16C1633DCCDCCC1 /* SignOutCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignOutCheck.swift; sourceTree = "<group>"; };
+		5F8C5CFE77DCFE193A9AD1BE /* DeviceUnlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceUnlockView.swift; sourceTree = "<group>"; };
 		64602A5999FED452D08D1C8C /* GeneratedModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratedModels.swift; sourceTree = "<group>"; };
 		6B750F432A9C0433A9A47AF7 /* ReadyGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadyGate.swift; sourceTree = "<group>"; };
 		6F3F428E28630F22EF31744B /* PrimitiveAppTemplateUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PrimitiveAppTemplateUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -85,10 +97,13 @@
 		809CD0CBDF9989A6A2BE96A2 /* AppUpdateBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateBanner.swift; sourceTree = "<group>"; };
 		860CFCA19510EA0B2F96D1D5 /* AuthGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthGate.swift; sourceTree = "<group>"; };
 		8C31B7DDF07F0DE1943537DC /* TransientErrorToast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransientErrorToast.swift; sourceTree = "<group>"; };
+		91DEC08DD6F1BC7EC6CDBC46 /* LaunchScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchScreen.swift; sourceTree = "<group>"; };
 		96C72B731DF726BEAC5530EC /* AuthModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthModel.swift; sourceTree = "<group>"; };
 		9814C93D1BCC3782D1267EF2 /* PrimitiveAppTemplate.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PrimitiveAppTemplate.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ADCCB791BA52ED925B364656 /* PrimitiveAppTemplate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PrimitiveAppTemplate.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AF3DCA988ED1A933E8850940 /* DeviceUnlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceUnlock.swift; sourceTree = "<group>"; };
 		D19C365250FD7348EB25D348 /* PrimitiveAppTemplateApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimitiveAppTemplateApp.swift; sourceTree = "<group>"; };
+		D5699F31D3EC188F4D7F4891 /* OfflineLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineLaunch.swift; sourceTree = "<group>"; };
 		D620D72A4F37D33F32BF8BDF /* AppUpdateModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateModel.swift; sourceTree = "<group>"; };
 		DBF6960B8EADAA94558B2AEA /* AppState+Links.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+Links.swift"; sourceTree = "<group>"; };
 		EABD866E9AC51742D968074F /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
@@ -121,8 +136,11 @@
 			children = (
 				860CFCA19510EA0B2F96D1D5 /* AuthGate.swift */,
 				96C72B731DF726BEAC5530EC /* AuthModel.swift */,
+				AF3DCA988ED1A933E8850940 /* DeviceUnlock.swift */,
+				91DEC08DD6F1BC7EC6CDBC46 /* LaunchScreen.swift */,
 				EABD866E9AC51742D968074F /* LoginView.swift */,
 				48300D97F9CA1B5996C4A14D /* OnboardingView.swift */,
+				5F65C738B16C1633DCCDCCC1 /* SignOutCheck.swift */,
 			);
 			path = Auth;
 			sourceTree = "<group>";
@@ -172,6 +190,7 @@
 				32E6CB5948329766B66CE0C2 /* AppState.swift */,
 				DBF6960B8EADAA94558B2AEA /* AppState+Links.swift */,
 				D620D72A4F37D33F32BF8BDF /* AppUpdateModel.swift */,
+				D5699F31D3EC188F4D7F4891 /* OfflineLaunch.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -182,6 +201,7 @@
 				809CD0CBDF9989A6A2BE96A2 /* AppUpdateBanner.swift */,
 				7C4679E86FED12B9EC257609 /* AppUpdateGate.swift */,
 				135CFAE383816AA82D2E7ABC /* ContentView.swift */,
+				5F8C5CFE77DCFE193A9AD1BE /* DeviceUnlockView.swift */,
 				8C31B7DDF07F0DE1943537DC /* TransientErrorToast.swift */,
 			);
 			path = Views;
@@ -485,14 +505,19 @@
 				A4E43EB1E5D8E265B2700918 /* AuthModel.swift in Sources */,
 				88D6A9E3586112F66CA59B20 /* BaoDataLoader.swift in Sources */,
 				120B6E381F80C5FB42F5011F /* ContentView.swift in Sources */,
+				39F288B5E9B6572BCC76FA79 /* DeviceUnlock.swift in Sources */,
+				236DD6DCB5011ABE77A0F5AE /* DeviceUnlockView.swift in Sources */,
 				09CD1529B6A070843F966C7E /* EditProfileView.swift in Sources */,
 				44FEDD5CDAD051B03ADDA112 /* GeneratedModels.swift in Sources */,
+				8DB5B5396BF99710B220E579 /* LaunchScreen.swift in Sources */,
 				C7E50EEF4D1DDD6AE3A6BFB0 /* LoginView.swift in Sources */,
+				8B6DBB58E6F0AAB8FD70175D /* OfflineLaunch.swift in Sources */,
 				31DFAD4A644481A137AAF319 /* OnboardingView.swift in Sources */,
 				A992A475798C9E1AD8F93786 /* PrimitiveAppTemplateApp.swift in Sources */,
 				2F18AA9EE6CFEFA5C13DAF10 /* ProfileSaving.swift in Sources */,
 				8A6C9BCE892E230AA377850F /* ProfileView.swift in Sources */,
 				44DECCC76F5FDCC3EFE0CD8F /* ReadyGate.swift in Sources */,
+				4835BA1C6C080697CCF00A33 /* SignOutCheck.swift in Sources */,
 				331878111FF701AEEFB9FCD7 /* TransientErrorToast.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -511,14 +536,19 @@
 				0D18F921FF784D09A3AE6A89 /* AuthModel.swift in Sources */,
 				6FFD71C84DA4E6D28B52B3F1 /* BaoDataLoader.swift in Sources */,
 				9EB87E8D302E544E4F7A9EEF /* ContentView.swift in Sources */,
+				C7914F470A999F6D55D7F246 /* DeviceUnlock.swift in Sources */,
+				2204DBD87198BE436410D46B /* DeviceUnlockView.swift in Sources */,
 				6A03FF58E558F752474F6C0A /* EditProfileView.swift in Sources */,
 				1521DD7DD5C40368D75CAEF8 /* GeneratedModels.swift in Sources */,
+				0393EC554543ACB774E47CC2 /* LaunchScreen.swift in Sources */,
 				5BBFD2F3B03E444C700F5816 /* LoginView.swift in Sources */,
+				6065E885499C89385C34593E /* OfflineLaunch.swift in Sources */,
 				0ABB1BFC107345B9500CB2AC /* OnboardingView.swift in Sources */,
 				DB584A6C891EA9C928A9DFC5 /* PrimitiveAppTemplateApp.swift in Sources */,
 				14FE5CCA60D6B109F731A847 /* ProfileSaving.swift in Sources */,
 				F6E8F92D571DD37378AF80DC /* ProfileView.swift in Sources */,
 				AA7B26B2F6BDD881262881F8 /* ReadyGate.swift in Sources */,
+				93485E66E7FDA24DC68FA696 /* SignOutCheck.swift in Sources */,
 				3DAAD14B25D20A73792BBD26 /* TransientErrorToast.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

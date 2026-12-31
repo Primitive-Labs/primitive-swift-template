@@ -78,6 +78,15 @@ The stable accessibility identifiers are `primitive.login.emailField`, `primitiv
 
 When adding data, queries, writes, or auth flows, fetch the matching guide first — `bash scripts/codegen.sh --run-cli guides get databases --language swift`, `bash scripts/codegen.sh --run-cli guides get authentication --language swift`. The guides are written against this same client.
 
+## Offline launch and sign-out
+
+- `OfflineLaunch.isEnabled` (`App/OfflineLaunch.swift`) decides whether the app opens without a connection. It is `false`: an open app works offline, opening one needs the network. It is a constant in the source, never a build flag, an Info.plist key or an environment variable.
+- With it on, a member restored without a connection unlocks the app with Face ID, Touch ID or the device passcode (`Auth/DeviceUnlock.swift`, `Views/DeviceUnlockView.swift`, `appState.launchPhase == .locked`). It is a screen, not encryption; a device with no passcode opens without a prompt.
+- `AuthGate` renders what `LaunchScreen.resolve` answers. Change the rules there, not in the view: `Tests/PrimitiveAppTemplateTests/OfflineLaunchTests.swift` drives them.
+- NEVER add reconnect code. With the setting on the client is built with `autoNetwork: true`, and it refreshes the session, reconnects and sends queued edits by itself.
+- A Sign Out button calls `appState.requestSignOut()`, which asks (`signOutPrompt`) when edits have not been sent or could not be counted. `appState.signOut()` removes the member's data from the device without asking.
+- NEVER call `client.logout` when a session is rejected (`AuthFailedEvent`): it would delete edits the member has not sent. `AuthModel` only clears its own state then, and the member's next sign-in sends them.
+
 ## Email sign-in links
 
 Email sign-in works out of the box and needs no app settings: with no web origin configured, the client sends no link target, so the server emails a 6-digit code alone. That code is the credential that always works — including in the Simulator, where a custom-scheme link cannot open anything.

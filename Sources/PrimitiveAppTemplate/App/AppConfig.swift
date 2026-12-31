@@ -37,6 +37,10 @@ struct AppConfig: Equatable, Sendable {
     /// `primitive/config.json`, which `resolve-primitive-config.sh` copies into
     /// `primitive.json` when it is true. Off when absent.
     var performanceReporting: Bool
+    /// Whether a signed-in member can open the app with no connection. The
+    /// setting is `OfflineLaunch.isEnabled`, the default here; a test passes
+    /// its own.
+    var offlineLaunch: Bool
 
     init(
         appId: String,
@@ -44,7 +48,8 @@ struct AppConfig: Equatable, Sendable {
         serverUrl: String = "https://primitiveapi.com",
         webUrl: String? = nil,
         oauthRedirectUri: String? = nil,
-        performanceReporting: Bool = false
+        performanceReporting: Bool = false,
+        offlineLaunch: Bool = OfflineLaunch.isEnabled
     ) {
         self.appId = appId
         self.appName = appName
@@ -52,6 +57,7 @@ struct AppConfig: Equatable, Sendable {
         self.webUrl = webUrl
         self.oauthRedirectUri = oauthRedirectUri
         self.performanceReporting = performanceReporting
+        self.offlineLaunch = offlineLaunch
     }
 
     /// The WebSocket URL derived from the server URL.

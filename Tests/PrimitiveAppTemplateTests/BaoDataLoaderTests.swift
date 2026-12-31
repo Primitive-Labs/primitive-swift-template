@@ -233,15 +233,13 @@ final class BaoDataLoaderTests: XCTestCase {
         _ loader: BaoDataLoader<Int>,
         client: JsBaoClient,
         change: ModelChange,
-        seconds: Double,
-        failFirst: Bool = false
+        seconds: Double
     ) -> LoadCount {
         let count = LoadCount()
         loader.bind(client: client, subscribeTo: [.onModel(subscribe: change.subscribe)]) { _ in
             count.value += 1
             let n = count.value
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            if failFirst, n == 1 { throw TimedOut(what: "the first load") }
             return n
         }
         return count
@@ -285,15 +283,26 @@ final class BaoDataLoaderTests: XCTestCase {
         let change = ModelChange()
         let loader = BaoDataLoader<Int>()
         loader.debounceInterval = 0.01
-        let count = slowCounting(loader, client: client, change: change, seconds: 0.2, failFirst: true)
-        try await eventually("the first load starts") { loader.isLoading }
+        let gates = LoadGates()
+        loader.bind(client: client, subscribeTo: [.onModel(subscribe: change.subscribe)]) { _ in
+            let n = await gates.wait()
+            if n == 1 { throw TimedOut(what: "the first load") }
+            return n
+        }
+        // Held open until both changes have reached the loader.
+        try await eventually("the first load starts") { gates.started == 1 }
         change.fire()
         change.fire()
+        try await settle()
+        XCTAssertEqual(gates.started, 1)
+        gates.finishNext()
 
-        try await eventually("the reload after the failed load") { loader.data == 2 }
+        try await eventually("the reload after the failed load") { gates.started == 2 }
+        gates.finishNext()
+        try await eventually("the reload's data") { loader.data == 2 }
         XCTAssertNil(loader.error)
         try await settle()
-        XCTAssertEqual(count.value, 2)
+        XCTAssertEqual(gates.started, 2)
         loader.unbind()
         await client.destroy()
     }
@@ -386,13 +395,15 @@ final class BaoDataLoaderTests: XCTestCase {
 
     func testReadyGoingFalseDiscardsTheLoadInFlight() async throws {
         let client = offlineClient()
-        let change = ModelChange()
         let loader = BaoDataLoader<Int>()
-        _ = slowCounting(loader, client: client, change: change, seconds: 0.2)
-        try await eventually("loading") { loader.isLoading }
+        let gates = LoadGates()
+        loader.bind(client: client, subscribeTo: []) { _ in await gates.wait() }
+        try await eventually("loading") { gates.started == 1 }
+        XCTAssertTrue(loader.isLoading)
 
         loader.ready = false
         XCTAssertFalse(loader.isLoading)
+        gates.finishNext()
         try await settle()
         XCTAssertNil(loader.data, "the load in flight lands nothing")
         XCTAssertFalse(loader.initialDataLoaded)
@@ -430,12 +441,12 @@ final class BaoDataLoaderTests: XCTestCase {
         let client = offlineClient()
         for end in ["unbind", "clear"] {
             let loader = BaoDataLoader<Int>()
-            loader.bind(client: client, subscribeTo: []) { _ in
-                try await Task.sleep(nanoseconds: 200_000_000)
-                return 7
-            }
-            try await eventually("loading") { loader.isLoading }
+            let gates = LoadGates()
+            loader.bind(client: client, subscribeTo: []) { _ in await gates.wait() }
+            try await eventually("loading") { gates.started == 1 }
+            XCTAssertTrue(loader.isLoading, end)
             if end == "unbind" { loader.unbind() } else { loader.clear() }
+            gates.finishNext()
             try await settle()
             XCTAssertNil(loader.data, end)
             XCTAssertFalse(loader.initialDataLoaded, end)

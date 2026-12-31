@@ -48,6 +48,18 @@ final class AuthModelTests: XCTestCase {
         await app.client?.destroy()
     }
 
+    /// A session that ends without `logout()` (here the app clears the token)
+    /// goes back to the login screen, and nothing on the device is removed.
+    func testASessionTheClientEndsSignsTheScreenOut() async throws {
+        let app = try await TestApp.signedIn()
+        let client = try XCTUnwrap(app.client)
+        client.updateToken(nil)
+        try await eventually("signed out") { !app.auth.isAuthenticated }
+        XCTAssertNil(app.auth.userId)
+        XCTAssertEqual(app.userEmail, "")
+        await client.destroy()
+    }
+
     func testOnlyACodeTheServerRejectsReadsAsAnInvalidCode() {
         XCTAssertEqual(AuthModel.otpVerifyMessage(for: HttpError(status: 401, message: "x", serverMessage: "Invalid or expired code")), AuthModel.invalidOtpMessage)
         XCTAssertEqual(

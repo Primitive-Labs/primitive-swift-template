@@ -9,6 +9,7 @@ Build and run the template (`./run.sh` for macOS, `./run-ios.sh` for iOS) and yo
 - Sign-in with an emailed 6-digit code, plus passkeys, Google and Apple when the app is configured for them, and an emailed sign-in link once the app has a link target (see "Sign-in links" below)
 - Onboarding for a new user: a name and an optional photo, then an offer to add a passkey where passkeys apply
 - A Profile tab: avatar, name and email, Edit Profile (name and photo), passkey management, Sign Out
+- An open app that keeps working without a connection, and a setting that lets it open without one too (see "Offline launch" below)
 - A connected `JsBaoClient` on `AppState`, available everywhere via `@EnvironmentObject`
 - `BaoDataLoader`, which reloads a view's data when a db3 becomes ready, goes away or is evicted, and when a model's records change
 - Model codegen from a db3 type: name the type file in `bao-codegen.json` and the build emits typed Swift models
@@ -21,7 +22,7 @@ primitive-swift-template/
 ├── Package.swift                       ← SPM manifest; depends on JsBaoClient
 ├── primitive.json                      ← GENERATED (gitignored) from primitive/config.json
 ├── project.yml / *.xcodeproj           ← Xcode project (parallel to SPM, both build the same code)
-├── Info-Partial.plist                  ← The app's URL scheme and the scheme-link opt-in key
+├── Info-Partial.plist                  ← The app's URL scheme, the scheme-link opt-in key, the Face ID text
 ├── run.sh / run-ios.sh / build.sh      ← Build helpers
 ├── test.sh                             ← Runs the tests in Tests/ (see Running the tests below)
 ├── ui-test.sh                          ← Runs the XCUITest suite in UITests/ on a simulator
@@ -33,8 +34,8 @@ primitive-swift-template/
 └── Sources/PrimitiveAppTemplate/
     ├── PrimitiveAppTemplateApp.swift   ← @main entry: creates AppState, injects it
     ├── bao-codegen.json                ← The db3 type file codegen reads (none yet)
-    ├── App/                            ← AppConfig (primitive.json), AppState, link routing, AppUpdateModel
-    ├── Auth/                           ← AuthModel, LoginView, AuthGate, onboarding
+    ├── App/                            ← AppConfig (primitive.json), AppState, OfflineLaunch, link routing, AppUpdateModel
+    ├── Auth/                           ← AuthModel, LoginView, AuthGate, LaunchScreen, DeviceUnlock, SignOutCheck, onboarding
     ├── Profile/                        ← ProfileView, EditProfileView, avatar and profile saving
     ├── Data/                           ← BaoDataLoader, ReadyGate
     ├── Models/Generated/               ← Codegen output — never edit by hand
@@ -42,6 +43,7 @@ primitive-swift-template/
         ├── ContentView.swift           ← Auth gate + tab view + Home placeholder
         ├── AppUpdateBanner.swift       ← "Update available / recommended" banner
         ├── AppUpdateGate.swift         ← "Update required" gate, in place of the app
+        ├── DeviceUnlockView.swift      ← The lock on an app opened offline
         └── TransientErrorToast.swift   ← Toast for per-mutation, recoverable errors
 └── Tests/PrimitiveAppTemplateTests/
     ├── ExampleTests.swift              ← One test that signs in and reads the profile
@@ -77,9 +79,33 @@ It also owns the two error channels — `errorMessage` (a full-screen alert, for
 
 ### `AuthModel` and `AuthGate` — sign-in
 
-`AuthModel` holds what the login screen shows (`loginState`, the last failure, the providers the server offers) and makes the calls: `requestEmailSignIn(email:)`, `verifyOtp`, `signInWithPasskey`, `signInWithGoogle`, `signInWithApple`, `handleSignInCallback(_:)`, `logout()`. The client decides where an emailed link lands and which callback URLs it accepts; `AuthModel` adds no rules of its own.
+`AuthModel` holds what the login screen shows (`loginState`, the last failure, the providers the server offers) and makes the calls: `requestEmailSignIn(email:)`, `verifyOtp`, `signInWithPasskey`, `signInWithGoogle`, `signInWithApple`, `handleSignInCallback(_:)`, `logout()`. A Sign Out button calls `appState.requestSignOut()` instead (see "Signing out" below). The client decides where an emailed link lands and which callback URLs it accepts; `AuthModel` adds no rules of its own.
 
-`AuthGate` shows the right screen for each state (initializing → login → connecting → your content), connects after a sign-in, and presents onboarding for a new user: the name step, then the passkey step when the app offers passkeys and this device has not said no.
+`AuthGate` shows the right screen for each state (initializing → login → connecting → your content), chosen by `LaunchScreen.resolve` (`Auth/LaunchScreen.swift`). It connects after a sign-in, and presents onboarding for a new user: the name step, then the passkey step when the app offers passkeys and this device has not said no.
+
+### Offline launch
+
+Off by default: opening the app needs a connection, and an app that is already open works without one. To let the app open without a connection too, set this in `App/OfflineLaunch.swift` and ship a new build:
+
+```swift
+static let isEnabled = true
+```
+
+A signed-in member can then open the app offline, as long as they were online within the past 7 days. The launch waits up to 3 seconds for the connection (`appState.offlineLaunchWait`), then shows `DeviceUnlockView`: Face ID, Touch ID or the device passcode opens the app. It also opens by itself as soon as it connects. The member sees their db3s as this device last had them, and what they edit is sent when the connection returns. `appState.connectionStatus` reads "Offline" until then.
+
+- **Who is asked.** Every member whose app opens offline. A launch that connects in time shows no lock, and neither does a member who has just signed in. A device with no passcode has nothing to ask for, so the app opens without a prompt.
+- **A refused unlock** leaves the app locked and the member signed in. They can try again or connect.
+- **It is a screen, not encryption.** It keeps someone who picks up the device out of the app. It does not encrypt the data stored on it.
+- **Reconnecting is the client's job.** With the setting on, `AppState.clientOptions` passes `autoNetwork: true`, so the client notices when the network returns, refreshes the session and sends the edits. The app has no reconnect code of its own.
+- **An app that stays offline.** After more than about four minutes in which it can't reach the server, the app may not reconnect by itself. Quit it and open it again.
+
+The text of the Face ID prompt is `NSFaceIDUsageDescription` in `Info-Partial.plist`. Keep the key: iOS stops an app that asks for Face ID without it.
+
+### Signing out
+
+Signing out removes the account's data from this device, in both settings. `appState.requestSignOut()` first counts the edits the server does not have yet. With none it signs out; otherwise, or when it could not count them, it sets `signOutPrompt`, and `ProfileView` asks before those edits are lost. `appState.signOut()` signs out without asking.
+
+When the server ends the session instead, the app goes to the login screen and deletes nothing: the member's edits are sent when they sign in again. Do not call `client.logout` when a session is rejected, because it would delete those edits.
 
 ### `ContentView.swift` — tabs and links
 
@@ -224,6 +250,8 @@ let reader = try await TestSignIn.client()
 try await reader.db3.subscribe(db3Id).ready()
 let notes = try reader.db3.records(db3Id).query("Note")
 ```
+
+A test that builds an `AppState` takes its `AuthModel` from `TestApp.auth()`, as `TestApp.signedIn()` does. Its sign-out leaves the app's offline grant alone: a Mac keeps one per app in your login keychain, so it can belong to the copy of the app you run there. A grant stored with `retention.preserveOnSignOut: false` is the exception: the client removes it at every sign-out, a test's too. While your Mac holds one, `TestApp` refuses to build an app and says so; sign out of the app on that Mac first.
 
 `TestSignIn.client(storage: .memory)` gives a client that writes nothing to disk, for a test that never opens a database.
 

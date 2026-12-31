@@ -42,6 +42,10 @@ final class AuthModel: ObservableObject {
         let message: String
     }
 
+    /// The member was signed in by this launch's restore, not by a sign-in
+    /// they just made. `AppState` asks for the device unlock only then.
+    private(set) var wasRestored = false
+
     /// True while the client restores a persisted session on a cold start.
     /// Gate any "signed out" screen on it, or the login screen flashes.
     @Published private(set) var isAuthRestoring = false
@@ -63,8 +67,8 @@ final class AuthModel: ObservableObject {
     }
 
     /// The sign-in methods the server offers this app (`getAuthConfig()`),
-    /// loaded on `attach`. Nil while loading; the login screen shows email
-    /// only until it resolves.
+    /// loaded by `loadProviders()`. Nil while loading; the login screen shows
+    /// email only until it resolves.
     struct AuthProviders: Equatable, Sendable {
         var google: Bool
         var apple: Bool
@@ -76,6 +80,11 @@ final class AuthModel: ObservableObject {
     }
 
     @Published private(set) var availableProviders: AuthProviders?
+
+    /// The sign-in methods could not be read, so `availableProviders` is the
+    /// email-only fallback. The login screen offers to try again.
+    @Published private(set) var providersUnavailable = false
+    private var loadingProviders: Task<Void, Never>?
 
     /// A passkey was registered or used on this device for this app: the
     /// login screen leads with passkey sign-in.
@@ -102,11 +111,24 @@ final class AuthModel: ObservableObject {
     private weak var client: JsBaoClient?
     private let defaults: UserDefaults
     private var subscriptions: [EventSubscription] = []
+    /// The `logout()` in progress. The session it ends stays on screen until
+    /// it is over, and a second call waits for it.
+    private var signingOut: Task<Void, Never>?
+
+    /// Runs after someone signed in over a signed-in session, as an emailed
+    /// link can: with true for another member, false for the same one again.
+    var onSignInOverSession: (@MainActor (_ anotherMember: Bool) -> Void)?
 
     /// Registers a passkey for the signed-in user. Defaults to
     /// `client.auth.registerPasskey`; a test replaces it to drive the
     /// enrollment states without the system sheet.
     var passkeyRegistration: (@MainActor (_ deviceName: String?) async throws -> Void)?
+
+    /// What `logout()` removes from this device: the account's data and its
+    /// offline access. The template's tests leave the offline access: a Mac
+    /// keeps one grant per app, so theirs is also the one of the copy of the
+    /// app you run there.
+    var logoutOptions = LogoutOptions(revokeOffline: true, wipeLocal: true)
 
     /// - Parameter defaults: Where the per-device passkey facts live.
     init(defaults: UserDefaults = .standard) {
@@ -174,6 +196,7 @@ final class AuthModel: ObservableObject {
     private func clearFailure() {
         authError = nil
         authFailure = nil
+        sessionJustEnded = false
     }
 
     // MARK: - Attach
@@ -183,32 +206,23 @@ final class AuthModel: ObservableObject {
         self.client = client
         hasLocalPasskeyHint = defaults.bool(forKey: passkeyHintKey)
 
-        Task { @MainActor [weak self] in
-            do {
-                let config = try await client.auth.getAuthConfig()
-                self?.availableProviders = AuthProviders(
-                    google: config.googleSignInAvailable,
-                    apple: config.hasApple,
-                    passkey: config.hasPasskey,
-                    email: config.emailSignInEnabled
-                )
-            } catch {
-                logger.warning("Auth config fetch failed; showing email sign-in only: \(error.localizedDescription)")
-                self?.availableProviders = .emailOnly
-            }
-        }
+        Task { await loadProviders() }
 
         if client.authState.authenticated {
-            isAuthenticated = true
-            userId = client.userId
+            adoptRestoredSession()
         } else {
             // `waitForStorageReady`, not `waitForAuthReady`: finishing with
             // nobody signed in is the ordinary answer on a fresh install.
             isAuthRestoring = true
             Task { @MainActor [weak self] in
-                if !(await client.waitForStorageReady(timeout: 15)) {
+                var settled = await client.waitForStorageReady(timeout: 15)
+                if !settled {
                     logger.error("Session restore did not settle within 15s")
+                    self?.isAuthRestoring = false
+                    // A server that never answers holds the restore longer.
+                    settled = await client.waitForStorageReady(timeout: 120)
                 }
+                if settled { self?.adoptRestoredSession() }
                 self?.isAuthRestoring = false
             }
         }
@@ -216,8 +230,16 @@ final class AuthModel: ObservableObject {
         subscriptions = [
             client.observeOnMainActor(AuthSuccessEvent.self) { [weak self] event in
                 guard let self else { return }
+                let interactive = !Self.backgroundCauses.contains(event.cause ?? "")
+                let wasSignedIn = self.isAuthenticated
+                if interactive {
+                    self.wasRestored = false
+                } else if !wasSignedIn {
+                    self.wasRestored = true
+                }
                 let newUserId = self.client?.userId
-                if self.userId != nil && self.userId != newUserId { self.passkeys = [] }
+                let anotherMember = self.userId != nil && self.userId != newUserId
+                if anotherMember { self.passkeys = [] }
                 self.isAuthenticated = true
                 self.userId = newUserId
                 self.isAuthenticating = false
@@ -225,16 +247,91 @@ final class AuthModel: ObservableObject {
                 self.loginState = .initial
                 self.clearFailure()
                 if event.cause == "passkeyAuth" { self.recordPasskeyOnDevice() }
+                if wasSignedIn && (interactive || anotherMember) { self.onSignInOverSession?(anotherMember) }
             },
             client.observeOnMainActor(AuthFailedEvent.self) { [weak self] event in
-                guard let self else { return }
-                let message = event.message ?? "Authentication failed"
+                guard let self, self.signingOut == nil else { return }
+                // The connection failed, not the session: the client still
+                // holds it and the member stays signed in.
+                if self.client?.authState.authenticated == true { return }
+                // The server ended the session. The member's data stays on the
+                // device, with any unsent edit, for their next sign-in: no
+                // `logout()` here, which would remove it.
+                let ended = self.isAuthenticated || self.sessionJustEnded
+                self.endSession()
+                self.sessionJustEnded = false
+                let message = ended ? Self.sessionEndedMessage : event.message ?? "Authentication failed"
                 self.publishFailure(message: message, state: .error(message))
                 self.isAuthenticating = false
                 self.isAuthRestoring = false
-                self.passkeys = []
+            },
+            // The client can end a session with no failure to report.
+            client.observeOnMainActor(AuthStateEvent.self) { [weak self] event in
+                guard let self, !event.authenticated, self.isAuthenticated, self.signingOut == nil,
+                      self.client?.authState.authenticated == false else { return }
+                self.endSession()
+                self.sessionJustEnded = true
             },
         ]
+    }
+
+    /// Load the sign-in methods, unless they already are. A failed load runs
+    /// again when this is called again and when a session ends.
+    func loadProviders() async {
+        if let loadingProviders { return await loadingProviders.value }
+        guard let client, availableProviders == nil || providersUnavailable else { return }
+        let load = Task {
+            do {
+                let config = try await client.auth.getAuthConfig()
+                availableProviders = AuthProviders(
+                    google: config.googleSignInAvailable,
+                    apple: config.hasApple,
+                    passkey: config.hasPasskey,
+                    email: config.emailSignInEnabled
+                )
+                providersUnavailable = false
+            } catch {
+                logger.warning("Auth config fetch failed; showing email sign-in only: \(error.localizedDescription)")
+                availableProviders = .emailOnly
+                providersUnavailable = true
+            }
+            loadingProviders = nil
+        }
+        loadingProviders = load
+        await load.value
+    }
+
+    /// What the login screen says after the server ended the session.
+    static let sessionEndedMessage = "Your session has ended. Sign in again to continue."
+
+    /// The causes of a token the client got by itself. Any other is a sign-in
+    /// the user or the app just made.
+    private static let backgroundCauses: Set<String> = ["persisted-hydrate", "httpRefresh", "token_refresh", "websocket"]
+
+    /// The session ended with the state event that comes just before an
+    /// `AuthFailedEvent`, which says why.
+    private var sessionJustEnded = false
+
+    /// Take up the member the client's restore signed in: from the stored
+    /// token, or, with no connection, as the last signed-in user.
+    private func adoptRestoredSession() {
+        guard !isAuthenticated, !isAuthenticating, let client, client.authState.authenticated else { return }
+        wasRestored = true
+        userId = client.userId
+        isAuthenticated = true
+    }
+
+    /// Clear this model's signed-in state. The client's session, if it still
+    /// has one, and what the device holds are left alone.
+    private func endSession() {
+        passkeys = []
+        lastSignIn = nil
+        wasRestored = false
+        userId = nil
+        isAuthenticated = false
+        // The login screen comes next: an app opened offline has not read its
+        // sign-in methods yet.
+        if providersUnavailable { Task { await loadProviders() } }
     }
 
     func detach() {
@@ -466,21 +563,40 @@ final class AuthModel: ObservableObject {
         clearFailure()
     }
 
-    /// Sign out and drop this device's copy of the account's data.
-    func logout() async {
-        if let client {
+    /// Sign out, and remove the account's data and offline access from this
+    /// device. `member` is who to sign out, by default whoever is signed in
+    /// now: with someone else signed in nothing happens.
+    func logout(only member: String? = nil) async {
+        if let signingOut { return await signingOut.value }
+        // Fixed here, not in the task: whoever signs in before it runs was not asked.
+        let signedIn = client?.authState.authenticated == true ? client?.userId : nil
+        guard let member = member ?? signedIn else { return showSignedOut() }
+        let run = Task {
+            await self.runLogout(member)
+            self.signingOut = nil
+        }
+        signingOut = run
+        await run.value
+    }
+
+    /// Back to the login screen when nobody is signed in. Asks the client for
+    /// no sign-out, so it removes nothing.
+    func showSignedOut() {
+        endSession()
+        isAuthenticating = false
+        clearFailure()
+        loginState = .initial
+    }
+
+    private func runLogout(_ member: String) async {
+        if let client, client.authState.authenticated {
+            guard client.userId == member else { return }
             do {
-                try await client.logout(wipeLocal: true)
+                try await client.logout(options: logoutOptions)
             } catch {
                 logger.error("Logout error: \(error.localizedDescription)")
             }
         }
-        passkeys = []
-        lastSignIn = nil
-        isAuthenticated = false
-        isAuthenticating = false
-        userId = nil
-        clearFailure()
-        loginState = .initial
+        showSignedOut()
     }
 }

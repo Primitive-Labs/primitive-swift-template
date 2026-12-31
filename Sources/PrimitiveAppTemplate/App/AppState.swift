@@ -37,6 +37,34 @@ final class AppState: ObservableObject {
     @Published var errorMessage: String?
     @Published var transientError: String?
 
+    // MARK: - Offline launch
+
+    /// Where this launch is; `AuthGate` shows the unlock screen while it is
+    /// `.locked`. Leaves `.connecting` only with the offline launch setting on.
+    @Published private(set) var launchPhase: LaunchPhase = .connecting
+    /// The last unlock was cancelled or failed.
+    @Published private(set) var unlockFailed = false
+
+    /// Asks the device's owner to confirm before an app opened offline shows
+    /// its content; a test replaces it.
+    var deviceUnlock: @MainActor () async -> Bool = { await DeviceUnlock.evaluate() }
+
+    /// How long a launch with a stored session waits for the connection
+    /// before it opens offline.
+    var offlineLaunchWait: TimeInterval = 3
+
+    /// The launch opened offline and has not connected since.
+    private var startedOffline = false
+    /// The profile on screen did not come from the server.
+    private var needsServerProfile = false
+    private var unlocking: Task<Bool, Never>?
+
+    /// The question the Profile screen asks before a sign-out that would lose
+    /// edits; nil when there is nothing to ask.
+    @Published private(set) var signOutPrompt: SignOutCheck?
+    /// Who `signOutPrompt` was asked: an answer signs out nobody else.
+    private var signOutAskedUserId: String?
+
     private var transientErrorDismissTask: Task<Void, Never>?
 
     /// Show `message` in the toast and clear it after `seconds`. A newer
@@ -73,8 +101,9 @@ final class AppState: ObservableObject {
     private var statusSubscription: EventSubscription?
     private var signOutSubscription: AnyCancellable?
 
-    /// Bumped at every sign-out, so a `connectClient()` still running for
-    /// the previous account publishes nothing.
+    /// Bumped at every sign-out and at a sign-in over the session, so a
+    /// `connectClient()` or an unlock still running for the session before
+    /// publishes nothing.
     private var sessionGeneration = 0
 
     /// Set when `connectClient()` gave up waiting, so a later `.connected`
@@ -165,19 +194,19 @@ final class AppState: ObservableObject {
 
         statusSubscription = client.observeOnMainActor(StatusChangedEvent.self) { [weak self] event in
             guard let self else { return }
+            self.connectionStatus = ConnectionStatusText.next(event: event.status, offlineStart: self.startedOffline)
             switch event.status {
             case .connected:
                 self.isConnected = true
-                self.connectionStatus = "Connected"
-                if self.resumesConnectOnConnected {
+                self.openConnected()
+                if self.resumesConnectOnConnected || self.needsServerProfile {
                     self.resumesConnectOnConnected = false
                     Task { await self.connectClient() }
                 }
             case .connecting:
-                self.connectionStatus = "Connecting..."
+                break
             case .disconnected:
                 self.isConnected = false
-                self.connectionStatus = "Disconnected"
             }
         }
         auth.attach(to: client)
@@ -191,6 +220,7 @@ final class AppState: ObservableObject {
             .sink { [weak self] _ in
                 MainActor.assumeIsolated { self?.resetSignedInState() }
             }
+        auth.onSignInOverSession = { [weak self] in self?.signedInOverSession(anotherMember: $0) }
         isInitialized = true
     }
 
@@ -219,7 +249,11 @@ final class AppState: ObservableObject {
                 passkeyRpId: AppConfig.defaultPasskeyRpId(webUrl: config.webUrl),
                 oauthRedirectUri: config.oauthRedirectUri
             ),
-            autoNetwork: false,
+            // With offline launch on, the client has to notice the network's
+            // return by itself, to refresh the session and send queued edits.
+            // With it off the app connects at sign-in (`connectClient()`), and
+            // before that there is nothing to reconnect.
+            autoNetwork: config.offlineLaunch,
             appVersion: appVersion,
             performanceReporting: config.performanceReporting ? .on : .off
         )
@@ -233,37 +267,116 @@ final class AppState: ObservableObject {
     /// `errorMessage` and returns; the client keeps retrying, and the
     /// connection arriving later runs this again, clears the error and loads
     /// the profile.
+    ///
+    /// With the offline launch setting on, a launch that restored a member
+    /// waits `offlineLaunchWait` at most, and not at all when the client has
+    /// already found the server unreachable; then it opens offline, locked,
+    /// with no error.
     func connectClient() async {
         guard let client else { return }
         let generation = sessionGeneration
-        let deadline = Date().addingTimeInterval(connectTimeout)
-        connectionStatus = "Connecting..."
+        let opensOffline = config?.offlineLaunch == true && auth.wasRestored && launchPhase == .connecting
+        let wait = !opensOffline ? connectTimeout : client.authState.offline ? 0 : offlineLaunchWait
+        let deadline = Date().addingTimeInterval(wait)
+        if !client.isConnected {
+            connectionStatus = ConnectionStatusText.next(event: .connecting, offlineStart: startedOffline)
+        }
 
         // Not awaited: a stalled handshake can outlast the window, which the
         // wait below bounds. `setShouldConnect(true)` rather than `connect()`,
         // so a sign-in after a sign-out reconnects.
         Task { await client.setShouldConnect(true) }
+        if startedOffline && !client.isConnected {
+            // Already open offline: the connection finishes this when it comes.
+            resumesConnectOnConnected = true
+            return
+        }
         let connected = await waitUntilConnected(client, generation: generation, deadline: deadline)
         guard generation == sessionGeneration else { return }
         guard connected else {
+            resumesConnectOnConnected = true
+            if opensOffline {
+                // Every window runs this. One that waited longer leaves an app
+                // that opened meanwhile as it is, locked or not.
+                if launchPhase == .connecting && auth.wasRestored { openOffline(client) }
+                if launchPhase != .connecting { return }
+            }
             errorMessage = Self.connectionErrorMessage
             connectionStatus = "Error"
-            resumesConnectOnConnected = true
             return
         }
         resumesConnectOnConnected = false
         if errorMessage == Self.connectionErrorMessage { errorMessage = nil }
         isConnected = true
+        openConnected()
         connectionStatus = "Connected"
         await refreshProfile()
+    }
+
+    /// The launch did not connect: lock the app over what the device holds.
+    private func openOffline(_ client: JsBaoClient) {
+        startedOffline = true
+        needsServerProfile = true
+        connectionStatus = ConnectionStatusText.offline
+        // Who the member is, until their profile can be fetched.
+        let claims = client.jwtPayload?["user"]?.objectValue ?? client.jwtPayload
+        userEmail = client.offlineIdentity?.email ?? claims?["email"]?.stringValue ?? ""
+        let name = client.offlineIdentity?.name ?? claims?["name"]?.stringValue ?? ""
+        userName = name.isEmpty ? userEmail : name
+        launchPhase = .locked
+    }
+
+    /// The connection is up: the app is open, whether it was locked or not.
+    private func openConnected() {
+        guard auth.isAuthenticated else { return }
+        startedOffline = false
+        if config?.offlineLaunch == true { launchPhase = .open }
+        unlockFailed = false
+        unlocking?.cancel()
+    }
+
+    /// Ask the device's owner to unlock an app opened offline. A cancelled or
+    /// failed attempt leaves it locked and the member signed in.
+    func unlock() async {
+        guard launchPhase == .locked, unlocking == nil else { return }
+        let generation = sessionGeneration
+        let attempt = Task { await deviceUnlock() }
+        unlocking = attempt
+        let confirmed = await attempt.value
+        unlocking = nil
+        guard generation == sessionGeneration, launchPhase == .locked else { return }
+        unlockFailed = !confirmed
+        if confirmed { launchPhase = .open }
+    }
+
+    /// Someone signed in over a signed-in session, which `AuthGate` does not
+    /// see. Another member starts afresh. A locked app opens as after any
+    /// other sign-in: there is nobody left to ask for an unlock.
+    private func signedInOverSession(anotherMember: Bool) {
+        if anotherMember {
+            resetSignedInState()
+        } else if launchPhase == .locked {
+            sessionGeneration += 1
+            startedOffline = false
+            launchPhase = .connecting
+            unlockFailed = false
+            unlocking?.cancel()
+        } else {
+            return
+        }
+        Task { await connectClient() }
     }
 
     /// Connect when a user is signed in and the socket is down; otherwise do
     /// nothing. `AuthGate` calls this when sign-in changes and each time it
     /// appears, so a sign-in that finished while the gate was off screen
     /// (the update gate replaces it) still connects when it comes back.
+    ///
+    /// With the offline launch setting on, the client connects by itself and
+    /// may be up already; the profile is then still to be loaded.
     func connectIfSignedIn() async {
-        guard auth.isAuthenticated, !isConnected else { return }
+        guard auth.isAuthenticated else { return }
+        if isConnected && !userEmail.isEmpty && !needsServerProfile { return }
         await connectClient()
     }
 
@@ -278,11 +391,20 @@ final class AppState: ObservableObject {
     }
 
     /// Re-read the signed-in user's profile into `userName`, `userEmail` and
-    /// `userAvatarUrl`.
+    /// `userAvatarUrl`. After a launch that opened offline it is read from the
+    /// server, past the copy the device holds.
     func refreshProfile() async {
         guard let client else { return }
         let generation = sessionGeneration
-        guard let me = try? await client.me.get(), generation == sessionGeneration else { return }
+        let fromServer = needsServerProfile
+        let options = fromServer ? FetchCachedOptions(waitForLoad: .network) : nil
+        var profile = try? await client.me.get(options: options)
+        // A read still in flight for the previous account can answer this one.
+        if let answered = profile, answered.userId != client.userId, generation == sessionGeneration {
+            profile = try? await client.me.get(options: FetchCachedOptions(waitForLoad: .network))
+        }
+        guard let me = profile, generation == sessionGeneration, me.userId == client.userId else { return }
+        if fromServer { needsServerProfile = false }
         userEmail = me.email
         userName = (me.name ?? "").isEmpty ? me.email : me.name ?? ""
         userAvatarUrl = me.avatarUrl
@@ -311,13 +433,70 @@ final class AppState: ObservableObject {
 
     // MARK: - Sign-out
 
-    /// Sign out: dispose every tracked db3 subscription, evict those db3s
-    /// from this device, then sign the client out.
+    /// The user the client reports signed in; nil when nobody is.
+    private var signedInUserId: String? {
+        guard let client, client.authState.authenticated else { return nil }
+        return client.userId
+    }
+
+    /// What signing out now would lose: the edits this device holds that the
+    /// server does not have yet.
+    func signOutCheck() async -> SignOutCheck {
+        guard let client else { return .clear }
+        return await SignOutCheck.evaluate { try await client.db3.stored().map(\.pendingWrites) }
+    }
+
+    /// What a Sign Out button calls. Signs out, or sets `signOutPrompt` when
+    /// that would lose edits, and signs out once `confirmSignOut()` answers it.
+    func requestSignOut() async {
+        guard let userId = signedInUserId else { return await signOut() }
+        let generation = sessionGeneration
+        let check = await signOutCheck()
+        guard generation == sessionGeneration, signedInUserId == userId else { return }
+        if check == .clear {
+            await signOut(userId)
+        } else {
+            signOutAskedUserId = userId
+            signOutPrompt = check
+        }
+    }
+
+    /// Sign out although `signOutPrompt` says what it loses. Does nothing when
+    /// the question is gone, as when the session ended meanwhile, or when
+    /// someone else than the member it was asked is signed in.
+    @discardableResult
+    func confirmSignOut() -> Task<Void, Never> {
+        let asked = signOutAskedUserId
+        cancelSignOut()
+        return Task { if let asked { await signOut(asked) } }
+    }
+
+    /// Stay signed in.
+    func cancelSignOut() {
+        signOutPrompt = nil
+        signOutAskedUserId = nil
+    }
+
+    /// Sign out without asking: dispose every tracked db3 subscription, evict
+    /// those db3s from this device, then sign the client out, which removes
+    /// the rest of the account's data and its offline access.
+    ///
+    /// With nobody signed in, as after the server ended the session, it
+    /// removes nothing: the data waits for that member's next sign-in.
     func signOut() async {
+        guard let userId = signedInUserId else { return auth.showSignedOut() }
+        await signOut(userId)
+    }
+
+    /// Sign `userId` out. Stops as soon as someone else is signed in: what is
+    /// on the device under their name is not `userId`'s to remove.
+    private func signOut(_ userId: String) async {
+        guard signedInUserId == userId else { return }
         let ids = trackedDb3Ids
         disposeDb3Subscriptions()
         if let client {
             for id in ids {
+                guard signedInUserId == userId else { return }
                 do {
                     try await client.db3.evict(id, options: Db3EvictOptions(force: true))
                 } catch {
@@ -325,7 +504,7 @@ final class AppState: ObservableObject {
                 }
             }
         }
-        await auth.logout()
+        await auth.logout(only: userId)
     }
 
     private func disposeDb3Subscriptions() {
@@ -333,10 +512,18 @@ final class AppState: ObservableObject {
         db3Subscriptions = []
     }
 
-    /// Runs whenever `auth` reports signed out, whichever path got there.
+    /// Runs whenever `auth` reports signed out, whichever path got there, and
+    /// when another member signs in over the session.
     private func resetSignedInState() {
         sessionGeneration += 1
         resumesConnectOnConnected = false
+        if startedOffline { connectionStatus = "Disconnected" }
+        startedOffline = false
+        needsServerProfile = false
+        launchPhase = .connecting
+        unlockFailed = false
+        unlocking?.cancel()
+        cancelSignOut()
         disposeDb3Subscriptions()
         userName = ""
         userEmail = ""
@@ -348,6 +535,6 @@ final class AppState: ObservableObject {
     }
 
     /// Clear your own per-account state here, so the next account to sign in
-    /// starts empty.
+    /// starts empty. Runs too when that account signs in over this one.
     private func onSignedOut() {}
 }

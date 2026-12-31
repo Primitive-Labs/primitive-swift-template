@@ -49,6 +49,10 @@
 	  not render a non-http(s) href as a link, which is exactly what the https
 	  link above fixes. The code is the credential that always works.
 	-->
+	<!-- What the system's Face ID prompt says, when the app is opened offline
+	     (App/OfflineLaunch.swift). iOS stops an app that asks without it. -->
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock the app when it opens without a connection.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

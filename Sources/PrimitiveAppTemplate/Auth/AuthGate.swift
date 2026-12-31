@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// Shows the right screen for where sign-in is: initializing, restoring a
-/// session, the login screen, connecting, or the app. After a new user signs
-/// in it presents onboarding (the name step, then the passkey prompt where
-/// passkeys apply).
+/// session, the login screen, connecting, the device unlock of an app opened
+/// offline, or the app. `LaunchScreen.resolve` makes the choice. After a new
+/// user signs in it presents onboarding (the name step, then the passkey
+/// prompt where passkeys apply).
 struct AuthGate<Content: View>: View {
     @ObservedObject var appState: AppState
     @ObservedObject var auth: AuthModel
@@ -23,17 +24,20 @@ struct AuthGate<Content: View>: View {
 
     var body: some View {
         ZStack {
-            if !appState.isInitialized {
-                LoadingView(message: appState.errorMessage ?? "Initializing...")
-            } else if auth.isAuthRestoring && !auth.isAuthenticated {
+            switch LaunchScreen.resolve(for: appState, hasConnectedOnce: hasConnectedOnce) {
+            case .initializing:
+                initializingView
+            case .restoring:
                 LoadingView(message: "Restoring session...")
-            } else if !auth.isAuthenticated {
+            case .login:
                 LoginView(auth: auth, appName: appName)
-            } else if appState.isConnected || hasConnectedOnce {
+            case .unlock:
+                DeviceUnlockView(appState: appState)
+            case .content:
                 content()
-            } else if let error = appState.errorMessage {
-                errorView(error)
-            } else {
+            case .error(let message):
+                errorView(message)
+            case .connecting:
                 LoadingView(message: "Connecting...")
             }
         }
@@ -93,6 +97,10 @@ struct AuthGate<Content: View>: View {
     private func finishOnboarding() {
         onboarding = nil
         auth.finishOnboarding()
+    }
+
+    private var initializingView: some View {
+        LoadingView(message: appState.errorMessage ?? "Initializing...")
     }
 
     private func errorView(_ message: String) -> some View {

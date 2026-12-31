@@ -3,7 +3,8 @@ import SwiftUI
 import JsBaoClient
 
 /// The Profile tab: avatar, name and email, Edit Profile, the account's
-/// passkeys when the app offers them, and Sign Out.
+/// passkeys when the app offers them, and Sign Out, which asks first when some
+/// edits have not been sent.
 struct ProfileView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var auth: AuthModel
@@ -48,7 +49,7 @@ struct ProfileView: View {
 
             Section {
                 Button(role: .destructive) {
-                    Task { await appState.signOut() }
+                    Task { await appState.requestSignOut() }
                 } label: {
                     HStack {
                         Spacer()
@@ -65,6 +66,16 @@ struct ProfileView: View {
         }
         .sheet(isPresented: $isEditing) {
             EditProfileView(appState: appState)
+        }
+        // Asked only when signing out would lose edits. Each button answers
+        // the question; the binding only shows it.
+        .alert("Sign out?", isPresented: .constant(appState.signOutPrompt != nil), presenting: appState.signOutPrompt) { _ in
+            Button("Sign Out", role: .destructive) { appState.confirmSignOut() }
+                .accessibilityIdentifier("primitive.signOut.confirm")
+            Button("Cancel", role: .cancel) { appState.cancelSignOut() }
+                .accessibilityIdentifier("primitive.signOut.cancel")
+        } message: { check in
+            Text(check.warning)
         }
     }
 

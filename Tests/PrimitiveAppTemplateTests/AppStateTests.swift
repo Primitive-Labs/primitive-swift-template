@@ -8,7 +8,10 @@ import JsBaoClient
 @MainActor
 final class AppStateTests: XCTestCase {
     func testTheClientCarriesTheSessionThePasskeyRelyingPartyAndTheSchemeOptIn() {
-        var config = AppConfig(appId: "01APP", appName: "Notes", serverUrl: "https://api.example.com", webUrl: "https://notes.example.com")
+        var config = AppConfig(
+            appId: "01APP", appName: "Notes", serverUrl: "https://api.example.com", webUrl: "https://notes.example.com",
+            offlineLaunch: false
+        )
         let options = AppState.clientOptions(config: config, storage: .memory)
         XCTAssertEqual(options.apiUrl, "https://api.example.com")
         XCTAssertEqual(options.wsUrl, "wss://api.example.com")
@@ -17,7 +20,10 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(options.auth.storageKeyPrefix, "01APP")
         XCTAssertEqual(options.auth.passkeyRpId, "notes.example.com")
         XCTAssertNil(options.auth.oauthRedirectUri)
-        XCTAssertFalse(options.autoNetwork)
+        XCTAssertFalse(options.autoNetwork, "the app connects at sign-in and has nothing to reconnect before it")
+
+        config.offlineLaunch = true
+        XCTAssertTrue(AppState.clientOptions(config: config, storage: .memory).autoNetwork, "the client notices the network's return itself")
 
         config.oauthRedirectUri = "notes://oauth/callback"
         XCTAssertEqual(AppState.clientOptions(config: config, storage: .memory).auth.oauthRedirectUri, "notes://oauth/callback")
@@ -45,7 +51,7 @@ final class AppStateTests: XCTestCase {
     }
 
     func testAMissingPrimitiveJsonSetsAnErrorNamingTheResolver() async {
-        let appState = AppState(auth: AuthModel(defaults: TestApp.scratchDefaults()))
+        let appState = AppState(auth: TestApp.auth())
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/primitive.json")
         await appState.initialize(storage: .memory, configSearchPaths: [missing])
         XCTAssertFalse(appState.isInitialized)
@@ -57,7 +63,7 @@ final class AppStateTests: XCTestCase {
     /// `initialize()` waits for the backend resolver, so two calls can overlap
     /// (two macOS windows each start one): they build one client.
     func testTwoInitializeCallsAtOnceBuildOneClient() async throws {
-        let appState = AppState(auth: AuthModel(defaults: TestApp.scratchDefaults()))
+        let appState = AppState(auth: TestApp.auth())
         let config = try TestApp.config()
         let storage = TestApp.scratchStorage()
         let first = Task { () -> JsBaoClient? in
@@ -81,7 +87,7 @@ final class AppStateTests: XCTestCase {
     /// A run that failed (no `primitive.json`) runs again; after a run that
     /// succeeded, `initialize()` keeps the client it has.
     func testInitializeRunsAgainAfterAFailureAndKeepsTheClientAfterSuccess() async throws {
-        let appState = AppState(auth: AuthModel(defaults: TestApp.scratchDefaults()))
+        let appState = AppState(auth: TestApp.auth())
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/primitive.json")
         await appState.initialize(storage: .memory, configSearchPaths: [missing])
         XCTAssertFalse(appState.isInitialized)
